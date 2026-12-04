@@ -113,7 +113,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js";
         import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js";
-        import { getFirestore, doc, getDoc, setDoc, runTransaction } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-firestore.js";
+        import { getFirestore, doc, getDoc, onSnapshot, setDoc, runTransaction } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-firestore.js";
 
         /* =====================================================================
            FIREBASE
@@ -140,9 +140,11 @@
         let ME = null;
         let EVENTS = [];
         let ARCHIVE = {};
-        const bookingsCache = {};
+        const bookingsCache = {};              // dateStr → { missionId: [[id,uid,start,end],...] }
         const daysLoaded = new Set();
         const daysPending = {};
+        const dayListeners = new Map();        // dateStr → unsubscribe Firestore
+        let calendarRenderScheduled = false;
 
         let currentView = 'calendar';
         let currentDay = null;
@@ -163,9 +165,7 @@
             const t = new Date(); t.setHours(0, 0, 0, 0);
             return Math.round((parseDate(dateStr) - t) / 86400000);
         }
-        function isLocked(dateStr) {
-            return dayDiffFromToday(dateStr) < 3;
-        }
+        function isLocked(dateStr) { return dayDiffFromToday(dateStr) < 3; }
         function isCriticalWindow(dateStr) {
             const d = dayDiffFromToday(dateStr);
             return d >= 0 && d <= 10;
@@ -215,8 +215,49 @@
             return merged;
         }
 
+        /**
+         * Attache un onSnapshot Firestore sur la date (temps réel).
+         * Le cache local est mis à jour à chaque snapshot, et un re-render
+         * de la vue courante est déclenché automatiquement.
+         */
+        function listenDay(dateStr) {
+            if (dayListeners.has(dateStr)) return;
+            const ref = doc(db, 'plannings_gardes', dateStr);
+            const unsub = onSnapshot(ref, (snap) => {
+                const data = snap.exists() ? snap.data() : null;
+                bookingsCache[dateStr] = mergeDay(dateStr, data);
+                daysLoaded.add(dateStr);
+                scheduleReRenderForDate(dateStr);
+            }, (err) => {
+                console.error('onSnapshot error', dateStr, err);
+            });
+            dayListeners.set(dateStr, unsub);
+        }
+
+        function scheduleReRenderForDate(dateStr) {
+            // Mise à jour temps réel de la vue courante
+            if (currentView === 'calendar') {
+                if (!calendarRenderScheduled) {
+                    calendarRenderScheduled = true;
+                    requestAnimationFrame(() => {
+                        calendarRenderScheduled = false;
+                        renderCalendar();
+                    });
+                }
+            } else if (currentView === 'day' && currentDay === dateStr) {
+                renderDayGrid();
+            } else if (currentView === 'critical') {
+                renderCritical();
+            } else if (currentView === 'myPlanning') {
+                renderMyPlanning();
+            }
+        }
+
         async function ensureDayLoaded(dateStr) {
-            if (daysLoaded.has(dateStr)) return;
+            if (daysLoaded.has(dateStr)) {
+                listenDay(dateStr);
+                return;
+            }
             if (daysPending[dateStr]) return daysPending[dateStr];
             const p = (async () => {
                 let firestoreData = null;
@@ -227,22 +268,29 @@
                 bookingsCache[dateStr] = mergeDay(dateStr, firestoreData);
                 daysLoaded.add(dateStr);
                 delete daysPending[dateStr];
+                listenDay(dateStr);   // écoute temps réel dès le premier chargement
             })();
             daysPending[dateStr] = p;
             return p;
         }
 
         async function ensureRangeLoaded(dates) {
-            const toLoad = dates.filter(d => !daysLoaded.has(d));
-            if (!toLoad.length) return;
-            await Promise.all(toLoad.map(ensureDayLoaded));
+            // On lance un listen pour TOUTES les dates affichées (même déjà chargées),
+            // ce qui garantit la mise à jour temps réel.
+            await Promise.all(dates.map(ensureDayLoaded));
         }
 
         async function forceReloadRange(dates) {
             await Promise.all(dates.map(async (dateStr) => {
-                daysLoaded.delete(dateStr);
-                delete daysPending[dateStr];
-                await ensureDayLoaded(dateStr);
+                // On garde le listener actif : un getDoc manuel + le snapshot feront foi
+                let firestoreData = null;
+                try {
+                    const snap = await getDoc(doc(db, 'plannings_gardes', dateStr));
+                    if (snap.exists()) firestoreData = snap.data();
+                } catch (e) { console.error(e); }
+                bookingsCache[dateStr] = mergeDay(dateStr, firestoreData);
+                daysLoaded.add(dateStr);
+                listenDay(dateStr);
             }));
         }
 
@@ -266,9 +314,9 @@
                 console.error('persistDay failed', dateStr, e.code, e.message, e);
                 throw e;
             }
-            if (currentView === 'critical') {
-                renderCritical().catch(console.error);
-            }
+            // L'onSnapshot se déclenchera seul → re-render automatique.
+            // On force aussi un render synchrone au cas où :
+            scheduleReRenderForDate(dateStr);
         }
 
         function shortId() {
@@ -343,16 +391,22 @@
             return ranges.some(r => start >= r.start && end <= r.end);
         }
 
+        /**
+         * Statut d'une MISSION un jour donné :
+         *  - 'empty'   : pas de plage ce jour-là
+         *  - 'full'    : toutes les minutes de toutes les plages sont couvertes au quota
+         *  - 'partial' : au moins une minute non couverte
+         */
         function missionDayStatus(dateStr, mission) {
             const ranges = missionRangesForDate(mission, dateStr);
             if (ranges.length === 0) return 'empty';
             let totalMin = 0, coveredMin = 0;
-            ranges.forEach(r => {
+            for (const r of ranges) {
                 for (let m = r.start; m < r.end; m++) {
                     totalMin++;
                     if (coverAt(dateStr, mission.id, m) >= mission.quota) coveredMin++;
                 }
-            });
+            }
             if (coveredMin === 0) return 'empty';
             if (coveredMin === totalMin) return 'full';
             return 'partial';
@@ -418,13 +472,13 @@
         }
 
         /* =====================================================================
-           CALENDRIER MENSUEL
+           CALENDRIER MENSUEL — une chip PAR MISSION
            ---------------------------------------------------------------------
-           Rendu des chips .day-event :
-           - Jours passés (avant aujourd'hui) : affichage NORMAL (comme avant)
-           - Événement complet à 100 %         : assombri / grisé
-           - Événement non complet ET J..J+10  : "⚠️ " préfixé avant le nom
-           - Événement non complet hors J+10   : affichage NORMAL
+           Règles d'affichage (par mission) :
+           - Jour passé : affichage normal (couleur mission)
+           - Mission 100 % pleine : grisée (.ev-full)
+           - Mission non pleine ET [J, J+10] : préfixe ⚠️
+           - Mission non pleine ET hors [J, J+10] : affichage normal
            ===================================================================== */
         async function renderCalendar() {
             const grid = document.getElementById('calendarGrid');
@@ -440,12 +494,10 @@
             const startOffset = firstDay.getDay() === 0 ? 6 : firstDay.getDay() - 1;
             const startDate = new Date(year, month, 1 - startOffset);
 
-            const monthDates = [];
-            for (let i = 0; i < 42; i++) {
-                const d = addDays(startDate, i);
-                if (d.getMonth() === month) monthDates.push(fmtDate(d));
-            }
-            await ensureRangeLoaded(monthDates);
+            // Charge + écoute les 42 jours affichés
+            const allDates = [];
+            for (let i = 0; i < 42; i++) allDates.push(fmtDate(addDays(startDate, i)));
+            await ensureRangeLoaded(allDates);
 
             const tStr = todayStr();
             grid.innerHTML = '';
@@ -459,39 +511,70 @@
                 if (dateStr === tStr) cell.classList.add('today');
                 if (isLocked(dateStr)) cell.classList.add('locked');
 
-                const evs = eventsForDate(dateStr);
                 const diff = dayDiffFromToday(dateStr);
 
-                let eventsHTML = '';
-                evs.slice(0, 3).forEach(ev => {
-                    const color = ev.color || '#3498db';
-                    const status = eventDayStatus(dateStr, ev);
+                // Construit la liste des chips (UNE PAR MISSION)
+                const chips = [];
+                if (diff >= 0) {
+                    // À partir d'aujourd'hui, on liste chaque mission individuellement
+                    const evs = eventsForDate(dateStr);
+                    for (const ev of evs) {
+                        for (const mission of ev.missions) {
+                            const ranges = missionRangesForDate(mission, dateStr);
+                            if (ranges.length === 0) continue;
 
-                    // --- Détermination du rendu de la chip ---
-                    // 1) Jour passé : normal, aucune décoration
-                    // 2) Événement 100 % complet : grisé
-                    // 3) Événement non complet ET dans [J, J+10] : préfixe ⚠️
-                    // 4) Événement non complet hors fenêtre : normal
-                    let prefix = '';
-                    let extraClass = '';
+                            const status = missionDayStatus(dateStr, mission);
+                            const color = mission.color || ev.color || '#3498db';
+                            let prefix = '';
+                            let extraClass = '';
 
-                    if (diff >= 0) {
-                        if (status === 'full') {
-                            extraClass = 'ev-full';
-                        } else if (status !== 'empty' && isCriticalWindow(dateStr)) {
-                            prefix = '⚠️ ';
+                            if (status === 'full') {
+                                extraClass = 'ev-full';
+                            } else if (isCriticalWindow(dateStr)) {
+                                prefix = '⚠️ ';
+                            }
+                            // hors [J, J+10] et non complet → rien
+
+                            chips.push({
+                                label: `${prefix}${mission.name}`,
+                                title: ev.name,
+                                color,
+                                extraClass
+                            });
                         }
-                        // sinon : hors fenêtre et non complet → affichage normal
                     }
+                } else {
+                    // Jour passé : on garde l'affichage d'origine "1 chip = 1 événement"
+                    const evs = eventsForDate(dateStr);
+                    for (const ev of evs) {
+                        chips.push({
+                            label: ev.name,
+                            title: '',
+                            color: ev.color || '#3498db',
+                            extraClass: ''
+                        });
+                    }
+                }
 
-                    eventsHTML += `<div class="day-event${extraClass ? ' ' + extraClass : ''}" style="background:color-mix(in srgb, ${color} 15%, transparent); border-left-color:${color};">${prefix}${ev.name}</div>`;
+                const MAX_CHIPS = 3;
+                let eventsHTML = '';
+                chips.slice(0, MAX_CHIPS).forEach(c => {
+                    const style = `background:color-mix(in srgb, ${c.color} 15%, transparent); border-left-color:${c.color};`;
+                    const titleAttr = c.title ? ` title="${escapeAttr(c.title)}"` : '';
+                    eventsHTML += `<div class="day-event${c.extraClass ? ' ' + c.extraClass : ''}" style="${style}"${titleAttr}>${escapeAttr(c.label)}</div>`;
                 });
-                if (evs.length > 3) eventsHTML += `<div class="day-more">+${evs.length - 3} autre(s)</div>`;
+                if (chips.length > MAX_CHIPS) eventsHTML += `<div class="day-more">+${chips.length - MAX_CHIPS} autre(s)</div>`;
 
                 cell.innerHTML = `<div class="day-number">${d.getDate()}</div><div class="day-events">${eventsHTML}</div>`;
                 cell.addEventListener('click', () => openDayView(dateStr, false));
                 grid.appendChild(cell);
             }
+        }
+
+        function escapeAttr(s) {
+            return String(s).replace(/[&<>"']/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[c]));
         }
 
         /* =====================================================================
@@ -821,8 +904,6 @@
                         await persistDay(dateStr);
                         closeModal();
                         renderDayGrid();
-                        // Rafraîchit le calendrier en arrière-plan pour refléter l'état "complet"/"incomplet"
-                        renderCalendar().catch(console.error);
                     } catch (e) {
                         myShift[2] = oldStart; myShift[3] = oldEnd;
                         showErr(`Erreur d'enregistrement (${e.code || 'inconnue'}).`);
@@ -845,7 +926,6 @@
                         await persistDay(dateStr);
                         closeModal();
                         renderDayGrid();
-                        renderCalendar().catch(console.error);
                     } catch (e) {
                         if (!bookingsCache[dateStr][mission.id]) bookingsCache[dateStr][mission.id] = [];
                         bookingsCache[dateStr][mission.id].push(...removed);
@@ -918,7 +998,6 @@
                     await persistDay(dateStr);
                     closeModal();
                     renderDayGrid();
-                    renderCalendar().catch(console.error);
                 } catch (e) {
                     const arr = bookingsCache[dateStr][mission.id] || [];
                     bookingsCache[dateStr][mission.id] = arr.filter(s => s[0] !== newShift[0]);
@@ -1112,7 +1191,6 @@
 
             const today = new Date();
             today.setHours(0, 0, 0, 0);
-
             const startDate = addDays(today, 3);
             const endDate = addDays(today, 10);
 
@@ -1121,15 +1199,10 @@
                 `${endDate.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}`;
 
             const dates = [];
-            for (let i = 3; i <= 10; i++) {
-                dates.push(fmtDate(addDays(today, i)));
-            }
+            for (let i = 3; i <= 10; i++) dates.push(fmtDate(addDays(today, i)));
 
-            if (forceReload) {
-                await forceReloadRange(dates);
-            } else {
-                await ensureRangeLoaded(dates);
-            }
+            if (forceReload) await forceReloadRange(dates);
+            else await ensureRangeLoaded(dates);
 
             const items = [];
             for (const dateStr of dates) {
@@ -1276,7 +1349,7 @@
 
     <style>
            /* =========================================================
-        UN SEUL STYLE AJOUTÉ : la classe .ev-full (chip assombrie)
+        Seul ajout : chip assombrie pour mission pleine
         ========================================================= */
            .day-event.ev-full {
                opacity: 0.55;
@@ -1284,7 +1357,7 @@
                color: var(--text-muted) !important;
            }
 
-           /* ---- Missions critiques (inchangé) ---- */
+           /* ---- Missions critiques ---- */
            .critical-summary {
                font-size: 0.85em;
                font-weight: 700;

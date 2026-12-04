@@ -89,7 +89,6 @@
     color: var(--text-muted); font-size: 0.9em;
   }
 
-  /* Barres horizontales (top utilisateurs, jours, heures) */
   .bar-list { display: flex; flex-direction: column; gap: 0.5rem; }
   .bar-row { display: flex; align-items: center; gap: 0.75rem; }
   .bar-label {
@@ -116,7 +115,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Heatmap horaire (0h → 23h) */
   .heatmap {
     display: grid;
     grid-template-columns: repeat(24, 1fr);
@@ -143,7 +141,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Heatmap calendrier (type GitHub) */
   .calendar-heatmap {
     display: flex; gap: 3px;
     overflow-x: auto;
@@ -166,7 +163,6 @@
   }
   .ch-legend .ch-day { width: 12px; height: 12px; }
 
-  /* Recherche utilisateur */
   .search-bar {
     display: flex; gap: 0.5rem; flex-wrap: wrap;
   }
@@ -211,7 +207,6 @@
     background: var(--accent-text); color: var(--accent);
   }
 
-  /* Planning perso d'un user */
   .user-planning-list {
     display: flex; flex-direction: column; gap: 0.6rem;
     margin-top: 0.75rem;
@@ -305,6 +300,12 @@
     font-weight: 600;
   }
 
+  .refresh-indicator {
+    font-size: 0.78em;
+    color: var(--text-muted);
+    font-style: italic;
+  }
+
   @media (max-width: 640px) {
     .bar-label { width: 90px; font-size: 0.78em; }
     .bar-value { min-width: 55px; font-size: 0.75em; }
@@ -322,6 +323,7 @@
     <span class="page-title">Tableau de bord — Statistiques</span>
   </div>
   <div class="header-actions">
+    <span class="refresh-indicator" id="refresh-indicator"></span>
     <button class="text-btn" id="btn-refresh">🔄 Actualiser</button>
     <button class="text-btn" id="logout-btn">Déconnexion</button>
   </div>
@@ -337,12 +339,8 @@
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js";
-import {
-  getAuth, onAuthStateChanged, signOut
-} from "https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js";
-import {
-  getFirestore, doc, getDoc, getDocs, collection
-} from "https://www.gstatic.com/firebasejs/13.0.0/firebase-firestore.js";
+import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js";
+import { getFirestore, doc, getDoc, getDocs, collection } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-firestore.js";
 
 /* =====================================================================
    FIREBASE
@@ -364,18 +362,17 @@ const LOGIN_URL = 'https://account.honore-romane.fr/login/';
 const CURRENT_URL = 'https://account.honore-romane.fr/tools/planning/stats/';
 const COLLECTION = 'plannings_gardes';
 
-const DAY_LABELS = ['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'];
-
 /* =====================================================================
    STATE
    ===================================================================== */
 let ME = null;
 let EVENTS = [];
-let ARCHIVE = {};                       // gardes.json
-let FIRESTORE_DATA = {};                // dateStr → { missionId: [[id,uid,start,end],...] }
-const MERGED = {};                      // dateStr → { missionId: [...] } (fusionné)
-const USERS = {};                       // uid → { uid, name, email, ... }
+let ARCHIVE = {};
+let FIRESTORE_DATA = {};
+const MERGED = {};
+const USERS = {};
 let selectedUserId = null;
+let lastRefreshAt = null;
 
 /* =====================================================================
    UTILITAIRES
@@ -392,40 +389,55 @@ function parseDate(s) { return new Date(s + 'T00:00:00'); }
 function todayStr() { return fmtDate(new Date()); }
 function addDays(d, n) { const r = new Date(d); r.setDate(r.getDate()+n); return r; }
 function jsDayToOur(d) { const j = d.getDay(); return j === 0 ? 7 : j; }
-function isLocked(dateStr) {
-  const t = new Date(); t.setHours(0,0,0,0);
-  return (parseDate(dateStr) - t) / 86400000 <= 1;
-}
+
 function fmtHM(min) {
   const h = Math.floor(min/60); const m = min % 60;
   return `${String(h).padStart(2,'0')}h${m ? String(m).padStart(2,'0') : ''}`;
 }
 function fmtHMfull(min) {
-  return `${String(Math.floor(min/60)).padStart(2,'0')}:${String(min%60).padStart(2,'0')}`;
+  return `${String(Math.floor(min/60)).padStart(2,'0')}:${String(Math.round(min%60)).padStart(2,'0')}`;
 }
 function fmtDuration(minutes) {
-  if (minutes < 60) return `${minutes} min`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m ? `${h}h${String(m).padStart(2,'0')}` : `${h}h`;
-}
-function fmtDateLong(dateStr) {
-  return parseDate(dateStr).toLocaleDateString('fr-FR', {
-    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
-  });
+  const m = Math.round(minutes);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return r ? `${h}h${String(r).padStart(2,'0')}` : `${h}h`;
 }
 
 /* =====================================================================
-   LOGIQUE EVENTS
+   NORMALISATION DES SHIFTS (ancien tuple + nouveau format objet)
    ===================================================================== */
+function normalizeShift(x) {
+  if (Array.isArray(x) && x.length >= 4) {
+    return [String(x[0]||''), String(x[1]||''), Number(x[2])||0, Number(x[3])||0];
+  }
+  if (x && typeof x === 'object' && 'i' in x && 'u' in x && 'a' in x && 'b' in x) {
+    return [String(x.i||''), String(x.u||''), Number(x.a)||0, Number(x.b)||0];
+  }
+  return null;
+}
+
+/* =====================================================================
+   LOGIQUE EVENTS (avec startDate/endDate — comme schedule.html)
+   ===================================================================== */
+function eventOccursOn(ev, dateStr) {
+  if (!ev) return false;
+  if (ev.type === 'punctual') return ev.specificDate === dateStr;
+  if (ev.type !== 'recurring') return false;
+
+  const sd = ev.startDate || null;
+  const ed = ev.endDate || null;
+  if (sd && dateStr < sd) return false;
+  if (ed && dateStr > ed) return false;
+
+  const dayNum = jsDayToOur(parseDate(dateStr));
+  const days = (ev.recurrence && Array.isArray(ev.recurrence.days)) ? ev.recurrence.days : [];
+  return days.includes(dayNum);
+}
+
 function eventsForDate(dateStr) {
-  const d = parseDate(dateStr);
-  const dayNum = jsDayToOur(d);
-  return EVENTS.filter(ev => {
-    if (ev.type === 'punctual') return ev.specificDate === dateStr;
-    if (ev.type === 'recurring') return ev.recurrence && ev.recurrence.days.includes(dayNum);
-    return false;
-  });
+  return EVENTS.filter(ev => eventOccursOn(ev, dateStr));
 }
 
 function missionRangesForDate(mission, dateStr) {
@@ -433,7 +445,8 @@ function missionRangesForDate(mission, dateStr) {
   const out = [];
   (mission.ranges || []).forEach(r => {
     if (r.excludeOn && r.excludeOn.includes(dayNum)) return;
-    out.push({ start: r.start*60, end: r.end*60 });
+    // Heures stockées en décimal → minutes
+    out.push({ start: Math.round(Number(r.start) * 60), end: Math.round(Number(r.end) * 60) });
   });
   out.sort((a,b)=>a.start-b.start);
   const merged = [];
@@ -459,7 +472,6 @@ function coverAt(dateStr, missionId, minute) {
   return total;
 }
 
-/* Statut mission sur la journée : 'full' | 'partial' | 'empty' */
 function missionDayStatus(dateStr, mission) {
   const ranges = missionRangesForDate(mission, dateStr);
   if (ranges.length === 0) return 'empty';
@@ -475,19 +487,23 @@ function missionDayStatus(dateStr, mission) {
   return 'partial';
 }
 
-/* Renvoie le nombre de minutes non couvertes (0 si complet) */
-function missionMissingMinutes(dateStr, mission) {
+/**
+ * Renvoie { missingPersonMin, totalPersonMin } pour une mission un jour donné.
+ * - missingPersonMin : somme des (quota - couverture) sur toutes les minutes des plages
+ * - totalPersonMin   : somme des (quota) sur toutes les minutes des plages
+ */
+function missionMissing(dateStr, mission) {
   const ranges = missionRangesForDate(mission, dateStr);
-  let missing = 0;
-  let totalMin = 0;
+  let missingPersonMin = 0;
+  let totalPersonMin = 0;
   ranges.forEach(r => {
     for (let m = r.start; m < r.end; m++) {
-      totalMin++;
+      totalPersonMin += mission.quota;
       const cover = coverAt(dateStr, mission.id, m);
-      if (cover < mission.quota) missing += (mission.quota - cover);
+      if (cover < mission.quota) missingPersonMin += (mission.quota - cover);
     }
   });
-  return { missing, totalMin };
+  return { missingPersonMin, totalPersonMin };
 }
 
 /* =====================================================================
@@ -520,9 +536,10 @@ async function loadFirestore() {
         const missions = {};
         for (const [missionId, arr] of Object.entries(data.s)) {
           if (Array.isArray(arr)) {
-            missions[missionId] = arr
-              .filter(row => Array.isArray(row) && row.length >= 4)
-              .map(row => [String(row[0]||''), String(row[1]||''), Number(row[2])||0, Number(row[3])||0]);
+            const normalized = arr.map(normalizeShift).filter(Boolean);
+            if (normalized.length || arr.length === 0) {
+              missions[missionId] = normalized;
+            }
           }
         }
         FIRESTORE_DATA[d.id] = missions;
@@ -534,6 +551,8 @@ async function loadFirestore() {
 }
 
 async function loadUsers() {
+  // Reset pour éviter les fantômes
+  Object.keys(USERS).forEach(k => delete USERS[k]);
   try {
     const snap = await getDocs(collection(db, 'users'));
     snap.forEach(d => {
@@ -552,16 +571,19 @@ async function loadUsers() {
   }
 }
 
-/* Fusion archive + firestore (Firestore prioritaire) */
 function buildMerged() {
   Object.keys(MERGED).forEach(k => delete MERGED[k]);
+
   for (const [dateStr, missions] of Object.entries(ARCHIVE)) {
     if (!missions || typeof missions !== 'object') continue;
     MERGED[dateStr] = {};
     for (const [mid, arr] of Object.entries(missions)) {
-      if (Array.isArray(arr)) MERGED[dateStr][mid] = arr.map(s => [...s]);
+      if (!Array.isArray(arr)) continue;
+      const norm = arr.map(normalizeShift).filter(Boolean);
+      MERGED[dateStr][mid] = norm;
     }
   }
+
   for (const [dateStr, missions] of Object.entries(FIRESTORE_DATA)) {
     if (!MERGED[dateStr]) MERGED[dateStr] = {};
     for (const [mid, arr] of Object.entries(missions)) {
@@ -571,20 +593,19 @@ function buildMerged() {
 }
 
 /* =====================================================================
-   CALCUL STATS
+   CALCULS STATS
    ===================================================================== */
 function getUserName(uid) {
+  if (!uid) return '—';
   if (USERS[uid]) return USERS[uid].name;
-  if (uid === ME.uid) return ME.name;
+  if (ME && uid === ME.uid) return ME.name;
   return uid.slice(0, 8);
 }
 
-/* Toutes les dates connues (union archive + firestore), triées */
 function allKnownDates() {
   return Object.keys(MERGED).sort();
 }
 
-/* Toutes les missions rencontrées (uniques par id) */
 function allMissions() {
   const map = new Map();
   EVENTS.forEach(ev => ev.missions.forEach(m => {
@@ -593,9 +614,9 @@ function allMissions() {
   return map;
 }
 
-/* Total minutes par utilisateur (sur toutes les dates connues) */
 function computeUserTotals() {
-  const totals = {};    // uid → { minutes, shifts, missions, events: Set, dates: Set }
+  const totals = {};
+  const missionsMap = allMissions();
   for (const dateStr of allKnownDates()) {
     const day = MERGED[dateStr];
     if (!day) continue;
@@ -613,8 +634,7 @@ function computeUserTotals() {
         totals[uid].shifts++;
         totals[uid].dates.add(dateStr);
         totals[uid].missions.add(missionId);
-        // trouver l'event
-        const found = allMissions().get(missionId);
+        const found = missionsMap.get(missionId);
         if (found) totals[uid].events.add(found.event.id);
       }
     }
@@ -622,7 +642,6 @@ function computeUserTotals() {
   return totals;
 }
 
-/* Répartition par heure (heatmap) */
 function computeHourlyCoverage() {
   const hours = new Array(24).fill(0);
   for (const dateStr of allKnownDates()) {
@@ -639,7 +658,6 @@ function computeHourlyCoverage() {
   return hours;
 }
 
-/* Activité par jour (heatmap calendrier) */
 function computeDailyActivity() {
   const activity = {};
   for (const dateStr of allKnownDates()) {
@@ -652,7 +670,6 @@ function computeDailyActivity() {
   return activity;
 }
 
-/* Prochains événements avec places manquantes */
 function computeUpcomingGaps(daysAhead = 14) {
   const t = new Date(); t.setHours(0,0,0,0);
   const out = [];
@@ -662,12 +679,12 @@ function computeUpcomingGaps(daysAhead = 14) {
     const evs = eventsForDate(dateStr);
     for (const ev of evs) {
       for (const m of ev.missions) {
-        const { missing, totalMin } = missionMissingMinutes(dateStr, m);
-        if (missing > 0) {
+        const { missingPersonMin, totalPersonMin } = missionMissing(dateStr, m);
+        if (missingPersonMin > 0) {
           out.push({
             dateStr, dayOffset: i, event: ev, mission: m,
-            missingMinutes: missing, totalMinutes: totalMin,
-            pctMissing: Math.round((missing / (totalMin * m.quota)) * 100)
+            missingPersonMin, totalPersonMin,
+            pctMissing: totalPersonMin ? Math.round((missingPersonMin / totalPersonMin) * 100) : 0
           });
         }
       }
@@ -676,43 +693,43 @@ function computeUpcomingGaps(daysAhead = 14) {
   return out.sort((a,b) => a.dateStr.localeCompare(b.dateStr) || a.event.name.localeCompare(b.event.name));
 }
 
-/* Taux de remplissage global (sur dates futures et passées) */
 function computeFillRate() {
   const dates = allKnownDates();
-  let totalSlots = 0, filledSlots = 0;
-  let totalMinutes = 0, missingMinutes = 0;
+  let totalPersonMin = 0;
+  let filledPersonMin = 0;
+  let missingPersonMin = 0;
   for (const dateStr of dates) {
     for (const ev of eventsForDate(dateStr)) {
       for (const m of ev.missions) {
         const ranges = missionRangesForDate(m, dateStr);
         ranges.forEach(r => {
           for (let minute = r.start; minute < r.end; minute++) {
-            totalSlots += m.quota;
-            totalMinutes += 1;
+            totalPersonMin += m.quota;
             const cover = coverAt(dateStr, m.id, minute);
-            filledSlots += Math.min(cover, m.quota);
-            if (cover < m.quota) missingMinutes += (m.quota - cover);
+            const filled = Math.min(cover, m.quota);
+            filledPersonMin += filled;
+            missingPersonMin += (m.quota - filled);
           }
         });
       }
     }
   }
   return {
-    fillRate: totalSlots ? Math.round((filledSlots / totalSlots) * 100) : 0,
-    totalSlots, filledSlots, missingMinutes, totalMinutes
+    fillRate: totalPersonMin ? Math.round((filledPersonMin / totalPersonMin) * 100) : 0,
+    totalPersonMin, filledPersonMin, missingPersonMin
   };
 }
 
-/* Planning personnel d'un utilisateur */
 function getUserShifts(uid) {
   const out = [];
+  const missionsMap = allMissions();
   for (const dateStr of allKnownDates()) {
     const day = MERGED[dateStr];
     if (!day) continue;
     for (const [missionId, arr] of Object.entries(day)) {
       for (const s of arr) {
         if (s[1] !== uid) continue;
-        const found = allMissions().get(missionId);
+        const found = missionsMap.get(missionId);
         out.push({
           dateStr, shift: s,
           mission: found ? found.mission : { id: missionId, name: missionId },
@@ -724,52 +741,47 @@ function getUserShifts(uid) {
   return out.sort((a,b) => a.dateStr.localeCompare(b.dateStr) || a.shift[2] - b.shift[2]);
 }
 
-/* Liste des users ayant au moins un shift */
-function usersWithShifts() {
-  const totals = computeUserTotals();
-  return Object.keys(totals).sort((a,b) => totals[b].minutes - totals[a].minutes);
-}
-
-/* Mission la plus/moins demandée : minutes totales couvertes par mission */
 function computeMissionTotals() {
   const map = new Map();
   for (const dateStr of allKnownDates()) {
     for (const ev of eventsForDate(dateStr)) {
       for (const m of ev.missions) {
         const ranges = missionRangesForDate(m, dateStr);
-        let covered = 0;
-        let required = 0;
+        let coveredPersonMin = 0;
+        let requiredPersonMin = 0;
         ranges.forEach(r => {
           for (let minute = r.start; minute < r.end; minute++) {
             const cover = coverAt(dateStr, m.id, minute);
-            covered += Math.min(cover, m.quota);
-            required += m.quota;
+            coveredPersonMin += Math.min(cover, m.quota);
+            requiredPersonMin += m.quota;
           }
         });
         const key = m.id;
         if (!map.has(key)) map.set(key, {
-          mission: m, event: ev, covered: 0, required: 0
+          mission: m, event: ev, coveredPersonMin: 0, requiredPersonMin: 0
         });
         const o = map.get(key);
-        o.covered += covered;
-        o.required += required;
+        o.coveredPersonMin += coveredPersonMin;
+        o.requiredPersonMin += requiredPersonMin;
       }
     }
   }
   return [...map.values()].map(o => ({
     ...o,
-    fillRate: o.required ? Math.round((o.covered / o.required) * 100) : 0
-  })).sort((a,b) => b.required - a.required);
+    fillRate: o.requiredPersonMin ? Math.round((o.coveredPersonMin / o.requiredPersonMin) * 100) : 0
+  })).sort((a,b) => b.requiredPersonMin - a.requiredPersonMin);
 }
 
 /* =====================================================================
-   RENDU PRINCIPAL
+   RENDU
    ===================================================================== */
 function render() {
   const content = $('content');
+  // Mémorise le focus et la recherche pour les restaurer après re-render
+  const previousSearch = ($('user-search') || {}).value || '';
   content.innerHTML = '';
 
-  // ---- KPI globaux ----
+  // ============ KPI globaux ============
   const totals = computeUserTotals();
   const userUids = Object.keys(totals);
   const totalUserMinutes = userUids.reduce((s, u) => s + totals[u].minutes, 0);
@@ -778,25 +790,23 @@ function render() {
   const allDates = allKnownDates();
   const futureDates = allDates.filter(d => d >= todayStr());
   const pastDates = allDates.filter(d => d < todayStr());
-  const totalCapacityMinutes = fill.totalSlots * 1; // déjà en minutes-personnes
 
-  // ---- Section KPI ----
   content.appendChild(panel('📊 Vue d\'ensemble', `
     <div class="kpi-grid">
       ${kpiCard('Jours enregistrés', allDates.length, `${pastDates.length} passé(s) · ${futureDates.length} à venir`, 'accent')}
       ${kpiCard('Utilisateurs actifs', userUids.length, `sur ${Object.keys(USERS).length} comptes`, '')}
       ${kpiCard('Gardes totales', totalUserShifts, 'toutes périodes', '')}
       ${kpiCard('Heures données', fmtDuration(totalUserMinutes), 'cumul de tous les utilisateurs', 'success')}
-      ${kpiCard('Taux de remplissage', fill.fillRate + '%', `${fmtDuration(fill.missingMinutes)} à combler`, fill.fillRate >= 80 ? 'success' : fill.fillRate >= 50 ? 'warn' : 'danger')}
-      ${kpiCard('Créneaux manquants', fmtDuration(fill.missingMinutes), 'personnes·minutes', 'warn')}
+      ${kpiCard('Taux de remplissage', fill.fillRate + '%', `${fmtDuration(fill.missingPersonMin)}·pers à combler`, fill.fillRate >= 80 ? 'success' : fill.fillRate >= 50 ? 'warn' : 'danger')}
+      ${kpiCard('Créneaux manquants', fmtDuration(fill.missingPersonMin), 'personnes·minutes', 'warn')}
     </div>
   `));
 
-  // ---- Prochains événements à combler ----
+  // ============ Prochains créneaux à combler ============
   const gaps = computeUpcomingGaps(14);
   const gapsHTML = gaps.length === 0
     ? '<div class="empty">✓ Tous les événements des 14 prochains jours sont complets.</div>'
-    : gaps.slice(0, 15).map(g => {
+    : gaps.slice(0, 20).map(g => {
       const dayLabel = g.dayOffset === 0 ? "Aujourd'hui" :
                        g.dayOffset === 1 ? 'Demain' :
                        parseDate(g.dateStr).toLocaleDateString('fr-FR', { weekday:'short', day:'numeric', month:'short' });
@@ -807,7 +817,7 @@ function render() {
           <div class="item-title">${esc(g.event.name)} · ${esc(g.mission.name)}</div>
           <div class="item-meta">
             <span>📅 ${esc(dayLabel)} (${g.dateStr})</span>
-            <span>⏱ ${fmtDuration(g.missingMinutes)} à combler</span>
+            <span>⏱ ${fmtDuration(g.missingPersonMin)}·pers à combler</span>
             <span>👥 ${g.mission.quota} pers.</span>
           </div>
         </div>
@@ -818,14 +828,14 @@ function render() {
   content.appendChild(panel('🚨 Prochains créneaux à combler (14 jours)', gapsHTML,
     `${gaps.length} créneau(x) à pourvoir`));
 
-  // ---- Top utilisateurs ----
+  // ============ Top utilisateurs ============
   const topUsers = userUids.slice(0, 10);
   const maxMin = topUsers.length ? totals[topUsers[0]].minutes : 1;
   const usersHTML = topUsers.length === 0
     ? '<div class="empty">Aucune donnée utilisateur.</div>'
     : `<div class="bar-list">${topUsers.map(uid => {
         const t = totals[uid];
-        const pct = Math.round((t.minutes / maxMin) * 100);
+        const pct = Math.max(2, Math.round((t.minutes / maxMin) * 100));
         return `<div class="bar-row">
           <div class="bar-label" title="${esc(getUserName(uid))}">${esc(getUserName(uid))}</div>
           <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
@@ -836,12 +846,14 @@ function render() {
   content.appendChild(panel('🏆 Top utilisateurs (heures données)', usersHTML,
     `${userUids.length} utilisateur(s) avec au moins une garde`));
 
-  // ---- Répartition horaire ----
+  // ============ Répartition horaire ============
   const hourly = computeHourlyCoverage();
   const maxHour = Math.max(...hourly, 1);
   const heatHTML = hourly.map((count, h) => {
     const intensity = count / maxHour;
-    const bg = `color-mix(in srgb, var(--accent) ${Math.round(intensity * 100)}%, var(--field))`;
+    const bg = count === 0
+      ? 'var(--field)'
+      : `color-mix(in srgb, var(--accent) ${Math.max(15, Math.round(intensity * 100))}%, var(--field))`;
     return `<div class="hm-cell" style="background:${bg}" title="${h}h — ${count} shift(s)"></div>`;
   }).join('');
   const labelsHTML = hourly.map((_, h) => `<span>${h}h</span>`).join('');
@@ -849,37 +861,37 @@ function render() {
   content.appendChild(panel('🕐 Répartition horaire des gardes', `
     <div class="heatmap">${heatHTML}</div>
     <div class="hm-labels">${labelsHTML}</div>
-    <div class="hint" style="margin-top:0.5rem;">Nombre total de shifts commençant ou couvrant chaque heure (toutes dates).</div>
+    <div class="hint" style="margin-top:0.5rem;">Nombre de shifts couvrant chaque heure (toutes dates).</div>
   `));
 
-  // ---- Heatmap calendrier (type GitHub, 6 derniers mois) ----
+  // ============ Heatmap calendrier (6 derniers mois) ============
   const activity = computeDailyActivity();
   const today = new Date(); today.setHours(0,0,0,0);
   const startHM = new Date(today);
   startHM.setMonth(startHM.getMonth() - 5);
   startHM.setDate(1);
-  // aligner au lundi
+  // Aligner au lundi
   const startOffset = (startHM.getDay() + 6) % 7;
   startHM.setDate(startHM.getDate() - startOffset);
 
+  // Génère toutes les semaines jusqu'à aujourd'hui inclus (min. 6 mois glissants)
   const weeks = [];
   let curWeek = [];
   let cur = new Date(startHM);
-  while (cur <= today || curWeek.length > 0) {
+  const endLoop = new Date(today); endLoop.setHours(23,59,59,999);
+  while (cur <= endLoop) {
     curWeek.push({ date: new Date(cur), dateStr: fmtDate(cur) });
-    if (cur.getDay() === 0) { // dimanche
+    if (cur.getDay() === 0) { // dimanche = fin de semaine
       weeks.push(curWeek);
       curWeek = [];
     }
     cur.setDate(cur.getDate() + 1);
-    if (cur > today && curWeek.length === 0) break;
-    if (cur > addDays(today, 7)) break;
   }
   if (curWeek.length) weeks.push(curWeek);
 
   const maxAct = Math.max(...Object.values(activity), 1);
   const calHTML = weeks.map(week => {
-    const daysHTML = week.map(({ date, dateStr }) => {
+    const daysHTML = week.map(({ dateStr }) => {
       const val = activity[dateStr] || 0;
       const intensity = val / maxAct;
       const bg = val === 0
@@ -902,23 +914,23 @@ function render() {
     </div>
   `));
 
-  // ---- Missions : taux de remplissage ----
+  // ============ Missions ============
   const missionTotals = computeMissionTotals();
   const missionsHTML = missionTotals.length === 0
     ? '<div class="empty">Aucune mission.</div>'
     : `<div class="table-wrapper"><table class="stats-table">
         <thead><tr>
           <th>Mission</th><th>Événement</th>
-          <th style="text-align:right">Requis</th>
-          <th style="text-align:right">Couvert</th>
+          <th style="text-align:right">Requis (pers·min)</th>
+          <th style="text-align:right">Couvert (pers·min)</th>
           <th style="text-align:right">Remplissage</th>
         </tr></thead><tbody>
         ${missionTotals.map(m => `
           <tr>
             <td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${m.mission.color || m.event.color || '#3498db'};margin-right:0.4rem;"></span>${esc(m.mission.name)}</td>
             <td>${esc(m.event.name)}</td>
-            <td class="num">${m.required} min</td>
-            <td class="num">${m.covered} min</td>
+            <td class="num">${m.requiredPersonMin}</td>
+            <td class="num">${m.coveredPersonMin}</td>
             <td class="num" style="color:${m.fillRate >= 80 ? 'var(--success)' : m.fillRate >= 50 ? 'var(--warning)' : 'var(--error)'}">${m.fillRate}%</td>
           </tr>
         `).join('')}
@@ -926,10 +938,10 @@ function render() {
 
   content.appendChild(panel('🎯 Missions par taux de remplissage', missionsHTML));
 
-  // ---- Sélecteur utilisateur + planning ----
+  // ============ Sélecteur utilisateur ============
   const pickerHTML = `
     <div class="search-bar">
-      <input type="text" id="user-search" placeholder="Rechercher un utilisateur…">
+      <input type="text" id="user-search" placeholder="Rechercher un utilisateur…" value="${esc(previousSearch)}">
     </div>
     <div class="user-picker" id="user-picker"></div>
     <div id="user-planning"></div>
@@ -937,7 +949,12 @@ function render() {
   content.appendChild(panel('👤 Planning d\'un utilisateur', pickerHTML,
     'Cliquez sur un utilisateur pour voir son planning complet'));
 
-  // Remplir le picker
+  // Restaure la recherche
+  const searchEl = $('user-search');
+  if (searchEl) {
+    searchEl.addEventListener('input', renderUserPicker);
+  }
+
   renderUserPicker();
 }
 
@@ -974,11 +991,6 @@ function renderUserPicker() {
       renderUserPlanning();
     };
   });
-
-  if (searchEl && !searchEl._bound) {
-    searchEl._bound = true;
-    searchEl.addEventListener('input', () => renderUserPicker());
-  }
 
   renderUserPlanning();
 }
@@ -1029,7 +1041,6 @@ function renderUserPlanning() {
     const items = grouped[dateStr].map(s => {
       const dur = s.shift[3] - s.shift[2];
       return `<div class="user-shift" style="border-left-color:${s.mission.color || s.event.color || '#3498db'}">
-        <div class="shift-date" style="${style}"></div>
         <div style="flex:1;min-width:0;">
           <div class="shift-mission">${esc(s.event.name)} · ${esc(s.mission.name)}</div>
           <div class="shift-time">${fmtHMfull(s.shift[2])} → ${fmtHMfull(s.shift[3])} (${fmtDuration(dur)})</div>
@@ -1078,26 +1089,57 @@ const goToLogin = () => {
   window.location.replace(LOGIN_URL + '?redirect=' + encodeURIComponent(CURRENT_URL));
 };
 
+function updateRefreshIndicator() {
+  const el = $('refresh-indicator');
+  if (!el) return;
+  if (!lastRefreshAt) { el.textContent = ''; return; }
+  const s = Math.floor((Date.now() - lastRefreshAt) / 1000);
+  el.textContent = s < 5 ? 'à jour' : `il y a ${s}s`;
+}
+
 async function loadAll() {
   const content = $('content');
   content.innerHTML = '<div class="loader">Chargement des données…</div>';
+  $('btn-refresh').disabled = true;
 
-  await Promise.all([loadStaticFiles(), loadFirestore(), loadUsers()]);
-  buildMerged();
-  render();
+  try {
+    await Promise.all([loadStaticFiles(), loadFirestore(), loadUsers()]);
+    buildMerged();
+    render();
+    lastRefreshAt = Date.now();
+    updateRefreshIndicator();
+  } catch (e) {
+    console.error(e);
+    content.innerHTML = `<div class="empty">Erreur de chargement : ${esc(e.message || e)}</div>`;
+  } finally {
+    $('btn-refresh').disabled = false;
+  }
 }
 
 onAuthStateChanged(auth, async (user) => {
   if (!user) { goToLogin(); return; }
   try {
     const snap = await getDoc(doc(db, 'users', user.uid));
-    if (!snap.exists() || snap.data().status !== 'active') {
+    if (!snap.exists()) {
       await signOut(auth);
       goToLogin();
       return;
     }
-    ME = { uid: user.uid, name: snap.data().name || user.email || 'Vous' };
+    const data = snap.data();
+    if (data.status !== 'active') {
+      await signOut(auth);
+      goToLogin();
+      return;
+    }
+    // Contrôle admin (isAdmin === true), comme la page de redirection
+    if (data.isAdmin !== true) {
+      await signOut(auth);
+      goToLogin();
+      return;
+    }
+    ME = { uid: user.uid, name: data.name || user.email || 'Vous' };
     await loadAll();
+    setInterval(updateRefreshIndicator, 1000);
   } catch (err) {
     console.error(err);
     await signOut(auth).catch(() => {});

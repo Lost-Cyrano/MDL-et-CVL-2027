@@ -4,130 +4,1393 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
-    <title>Accès restreint — Honoré Romane</title>
-    <style>
-        :root {
-            --bg: #f5f3ef;
-            --card: #ffffff;
-            --text: #1a1a1a;
-            --text-muted: #6b6b6b;
-            --accent: #1a1a1a;
-            --accent-hover: #000000;
-            --accent-text: #ffffff;
-            --radius: 0.75rem;
-            --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-        }
-
-        @media (prefers-color-scheme: dark) {
-            :root {
-                --bg: #0e0e0e;
-                --card: #1a1a1a;
-                --text: #f2f2f2;
-                --text-muted: #9a9a9a;
-                --accent: #f2f2f2;
-                --accent-hover: #ffffff;
-                --accent-text: #0e0e0e;
-            }
-        }
-
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            -webkit-tap-highlight-color: transparent;
-        }
-
-        html, body {
-            min-height: 100vh;
-            min-height: 100dvh;
-            background: var(--bg);
-            color: var(--text);
-            font-family: var(--font);
-            font-size: clamp(14px, 1vw + 12px, 17px);
-            line-height: 1.5;
-            -webkit-font-smoothing: antialiased;
-        }
-
-        body {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
-                     max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
-            gap: 1rem;
-        }
-
-        .container {
-            width: 100%;
-            max-width: 32rem;
-            background: var(--card);
-            border-radius: var(--radius);
-            padding: clamp(1.5rem, 4vw, 2.25rem);
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-            text-align: center;
-            margin: auto 0;
-        }
-
-        @media (prefers-color-scheme: dark) {
-            .container {
-                box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
-            }
-        }
-
-        .code {
-            font-size: clamp(2.5rem, 8vw, 4rem);
-            font-weight: 700;
-            line-height: 1;
-            margin-bottom: 0.5rem;
-        }
-
-        p {
-            color: var(--text-muted);
-            font-size: 0.95em;
-            margin-bottom: 1.75rem;
-        }
-
-        p + p {
-            margin-top: -1rem;
-        }
-
-        a.button {
-            display: block;
-            text-decoration: none;
-            background: var(--accent);
-            color: var(--accent-text);
-            font-weight: 600;
-            padding: 0.85rem;
-            border-radius: 0.5rem;
-            transition: background .15s;
-        }
-
-        a.button:hover {
-            background: var(--accent-hover);
-        }
-
-        .footer {
-            width: 100%;
-            text-align: center;
-            color: var(--text-muted);
-            font-size: 0.72em;
-            padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
-            opacity: 0.7;
-            user-select: none;
-        }
-    </style>
+    <title>Planning des Gardes — Honoré Romane</title>
+    <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-    <main class="container" role="main">
-        <div class="code">🔒</div>
-        <p>Cette fonctionnalité n'est pas encore disponible.</p>
-        <p>Vous n'avez pas l'autorisation d'y accéder pour le moment.</p>
-        <a href="https://account.honore-romane.fr/account/" class="button">Retour à la page d'accueil</a>
+
+    <header>
+        <div class="header-left">
+            <a href="https://account.honore-romane.fr/account/" class="back-link">← Accueil</a>
+            <span class="page-title">Planning des gardes</span>
+        </div>
+        <nav class="nav-tabs" aria-label="Navigation principale">
+            <button class="nav-tab active" id="tabPlanning">📋 Planning</button>
+            <button class="nav-tab" id="tabMyPlanning">🗂 Mon planning</button>
+            <button class="nav-tab" id="tabCritical">🚨 Missions critiques</button>
+        </nav>
+        <div class="header-actions">
+            <button class="text-btn" id="logout-btn">Déconnexion</button>
+        </div>
+    </header>
+
+    <main>
+
+        <section id="calendarView">
+            <div class="month-bar">
+                <div class="month-title" id="calLabel">—</div>
+                <div class="month-nav">
+                    <button id="calPrev" aria-label="Mois précédent">‹</button>
+                    <button id="calNext" aria-label="Mois suivant">›</button>
+                    <button id="calToday" aria-label="Aujourd'hui" title="Aujourd'hui">•</button>
+                </div>
+            </div>
+            <div class="calendar">
+                <div class="weekdays">
+                    <span>Lun</span><span>Mar</span><span>Mer</span><span>Jeu</span>
+                    <span>Ven</span><span>Sam</span><span>Dim</span>
+                </div>
+                <div class="days" id="calendarGrid">
+                    <div class="loader">Chargement…</div>
+                </div>
+            </div>
+        </section>
+
+        <section class="day-view" id="dayView">
+            <div class="day-view-header">
+                <button class="text-btn" id="btnBack">← Retour</button>
+                <h2 id="dayTitle">—</h2>
+            </div>
+            <div class="locked-banner" id="lockedBanner" style="display:none;">
+                🔒 Ce jour est verrouillé (J, J+1 ou J+2) → modifications impossibles. Modifiable à partir de J+3.
+            </div>
+            <div class="legend">
+                <span class="lg-item"><span class="lg-swatch lg-free"></span>À combler</span>
+                <span class="lg-item"><span class="lg-swatch lg-taken"></span>Pris</span>
+                <span class="lg-item"><span class="lg-swatch lg-mine"></span>Vous</span>
+                <span class="lg-item"><span class="lg-swatch lg-past"></span>Hors plage</span>
+            </div>
+            <div class="grid-scroll">
+                <div class="day-grid" id="dayGrid"></div>
+            </div>
+        </section>
+
+        <section class="calendar-view" id="myPlanningView">
+            <div class="gcal-nav">
+                <button class="text-btn" id="mpPrev">‹</button>
+                <h2 id="mpLabel">—</h2>
+                <button class="text-btn" id="mpNext">›</button>
+            </div>
+            <div class="gcal-container">
+                <div class="gcal-scroll">
+                    <div class="gcal-grid" id="gcalGrid"></div>
+                </div>
+            </div>
+            <div style="text-align:center;">
+                <button class="text-btn" id="mpToday">Aujourd'hui</button>
+            </div>
+        </section>
+
+        <section class="calendar-view" id="criticalView">
+            <div class="gcal-nav">
+                <h2 id="crLabel">—</h2>
+            </div>
+            <p class="hint" style="text-align:center;font-size:0.85em;color:var(--text-muted);margin-bottom:0.75rem;">
+                Missions à combler sur la fenêtre J+3 → J+10.
+            </p>
+            <div class="critical-list" id="criticalList">
+                <div class="loader">Chargement…</div>
+            </div>
+        </section>
+
     </main>
 
     <footer class="footer">
         MAIRE Anael pour Honoré Romane 2027 — Tous droits réservés
     </footer>
+
+    <div class="modal-backdrop" id="modal">
+        <div class="modal" role="dialog" aria-modal="true">
+            <div class="modal-header">
+                <div class="modal-title" id="modalTitle">—</div>
+                <button class="modal-close" id="modalClose">✕</button>
+            </div>
+            <div id="modalBody"></div>
+            <div class="modal-actions" id="modalActions"></div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js";
+        import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, runTransaction } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-firestore.js";
+
+        /* =====================================================================
+           FIREBASE
+           ===================================================================== */
+        const firebaseConfig = {
+            apiKey: "AIzaSyBulM5-30n3SoH7zT7nxDBvB42Pu4c3qSs",
+            authDomain: "mdl-et-cvl-2027.firebaseapp.com",
+            projectId: "mdl-et-cvl-2027",
+            storageBucket: "mdl-et-cvl-2027.firebasestorage.app",
+            messagingSenderId: "142816093888",
+            appId: "1:142816093888:web:9f7c3632732a526b7c2f25",
+            measurementId: "G-FBKEPBY0CQ"
+        };
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        const LOGIN_URL = 'https://account.honore-romane.fr/login/';
+        const CURRENT_URL = 'https://account.honore-romane.fr/tools/planning/';
+
+        /* =====================================================================
+           STATE
+           ===================================================================== */
+        let ME = null;
+        let EVENTS = [];
+        let ARCHIVE = {};
+        const bookingsCache = {};
+        const daysLoaded = new Set();
+        const daysPending = {};
+
+        let currentView = 'calendar';
+        let currentDay = null;
+        let currentCriticalSource = false;
+
+        /* =====================================================================
+           UTILITAIRES DATE / HEURE
+           ===================================================================== */
+        function fmtDate(d) {
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+        function parseDate(s) { return new Date(s + 'T00:00:00'); }
+        function todayStr() { return fmtDate(new Date()); }
+        function addDays(d, n) { const r = new Date(d.getTime()); r.setDate(r.getDate() + n); return r; }
+        function jsDayToOur(d) { const j = d.getDay(); return j === 0 ? 7 : j; }
+
+        function dayDiffFromToday(dateStr) {
+            const t = new Date(); t.setHours(0, 0, 0, 0);
+            return Math.round((parseDate(dateStr) - t) / 86400000);
+        }
+        function isLocked(dateStr) {
+            return dayDiffFromToday(dateStr) < 3;
+        }
+        function isCriticalWindow(dateStr) {
+            const d = dayDiffFromToday(dateStr);
+            return d >= 0 && d <= 10;
+        }
+
+        function fmtHMfull(min) {
+            return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(Math.round(min % 60)).padStart(2, '0')}`;
+        }
+        function fmtHM(min) {
+            const h = Math.floor(min / 60);
+            const m = Math.round(min % 60);
+            return `${String(h).padStart(2, '0')}h${m ? String(m).padStart(2, '0') : ''}`;
+        }
+        function timeStrToMin(s) { const [h, m] = s.split(':').map(Number); return h * 60 + (m || 0); }
+        function decHourToMin(dec) { return Math.round(Number(dec) * 60); }
+
+        /* =====================================================================
+           NORMALISATION DES SHIFTS
+           ===================================================================== */
+        function normalizeShift(x) {
+            if (Array.isArray(x) && x.length >= 4) return [x[0], x[1], x[2], x[3]];
+            if (x && typeof x === 'object' && 'i' in x && 'u' in x && 'a' in x && 'b' in x) {
+                return [x.i, x.u, x.a, x.b];
+            }
+            return null;
+        }
+        function serializeShift(s) { return { i: s[0], u: s[1], a: s[2], b: s[3] }; }
+
+        /* =====================================================================
+           FUSION ARCHIVE + FIREBASE
+           ===================================================================== */
+        function mergeDay(dateStr, firestoreData) {
+            const archive = ARCHIVE[dateStr] || {};
+            const fire = firestoreData && firestoreData.s ? firestoreData.s : {};
+            const merged = {};
+            for (const [missionId, arr] of Object.entries(archive)) {
+                if (Array.isArray(arr) && arr.length) {
+                    const norm = arr.map(normalizeShift).filter(Boolean);
+                    if (norm.length) merged[missionId] = norm;
+                }
+            }
+            for (const [missionId, arr] of Object.entries(fire)) {
+                if (Array.isArray(arr)) {
+                    merged[missionId] = arr.map(normalizeShift).filter(Boolean);
+                }
+            }
+            return merged;
+        }
+
+        async function ensureDayLoaded(dateStr) {
+            if (daysLoaded.has(dateStr)) return;
+            if (daysPending[dateStr]) return daysPending[dateStr];
+            const p = (async () => {
+                let firestoreData = null;
+                try {
+                    const snap = await getDoc(doc(db, 'plannings_gardes', dateStr));
+                    if (snap.exists()) firestoreData = snap.data();
+                } catch (e) { console.error('Firestore getDoc', dateStr, e); }
+                bookingsCache[dateStr] = mergeDay(dateStr, firestoreData);
+                daysLoaded.add(dateStr);
+                delete daysPending[dateStr];
+            })();
+            daysPending[dateStr] = p;
+            return p;
+        }
+
+        async function ensureRangeLoaded(dates) {
+            const toLoad = dates.filter(d => !daysLoaded.has(d));
+            if (!toLoad.length) return;
+            await Promise.all(toLoad.map(ensureDayLoaded));
+        }
+
+        async function forceReloadRange(dates) {
+            await Promise.all(dates.map(async (dateStr) => {
+                daysLoaded.delete(dateStr);
+                delete daysPending[dateStr];
+                await ensureDayLoaded(dateStr);
+            }));
+        }
+
+        /* =====================================================================
+           ÉCRITURE FIRESTORE
+           ===================================================================== */
+        async function persistDay(dateStr) {
+            const day = bookingsCache[dateStr] || {};
+            const compact = {};
+            for (const [missionId, arr] of Object.entries(day)) {
+                if (!arr || !arr.length) { compact[missionId] = []; continue; }
+                compact[missionId] = arr.map(serializeShift);
+            }
+            const ref = doc(db, 'plannings_gardes', dateStr);
+            try {
+                await runTransaction(db, async (tx) => {
+                    await tx.get(ref);
+                    tx.set(ref, { d: dateStr, s: compact });
+                });
+            } catch (e) {
+                console.error('persistDay failed', dateStr, e.code, e.message, e);
+                throw e;
+            }
+            if (currentView === 'critical') {
+                renderCritical().catch(console.error);
+            }
+        }
+
+        function shortId() {
+            return Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 6);
+        }
+
+        /* =====================================================================
+           LOGIQUE ÉVÉNEMENTS
+           ===================================================================== */
+        function eventOccursOn(ev, dateStr) {
+            if (!ev) return false;
+            if (ev.type === 'punctual') return ev.specificDate === dateStr;
+            if (ev.type !== 'recurring') return false;
+            const sd = ev.startDate || null;
+            const ed = ev.endDate || null;
+            if (sd && dateStr < sd) return false;
+            if (ed && dateStr > ed) return false;
+            const dayNum = jsDayToOur(parseDate(dateStr));
+            const days = (ev.recurrence && Array.isArray(ev.recurrence.days)) ? ev.recurrence.days : [];
+            return days.includes(dayNum);
+        }
+
+        function eventsForDate(dateStr) {
+            return EVENTS.filter(ev => eventOccursOn(ev, dateStr));
+        }
+
+        function missionRangesForDate(mission, dateStr) {
+            const dayNum = jsDayToOur(parseDate(dateStr));
+            const out = [];
+            (mission.ranges || []).forEach(r => {
+                if (r.excludeOn && r.excludeOn.includes(dayNum)) return;
+                out.push({ start: decHourToMin(r.start), end: decHourToMin(r.end) });
+            });
+            out.sort((a, b) => a.start - b.start);
+            const merged = [];
+            out.forEach(r => {
+                if (merged.length && r.start <= merged[merged.length - 1].end) {
+                    merged[merged.length - 1].end = Math.max(merged[merged.length - 1].end, r.end);
+                } else merged.push({ ...r });
+            });
+            return merged;
+        }
+
+        function getShifts(dateStr, missionId) {
+            const day = bookingsCache[dateStr];
+            if (!day) return [];
+            return day[missionId] || [];
+        }
+
+        function coverAt(dateStr, missionId, minute) {
+            let total = 0;
+            for (const s of getShifts(dateStr, missionId)) {
+                if (minute >= s[2] && minute < s[3]) total++;
+            }
+            return total;
+        }
+
+        function userHasOverlapAnyMission(dateStr, userId, start, end, excludeShiftId) {
+            for (const ev of eventsForDate(dateStr)) {
+                for (const mission of ev.missions) {
+                    for (const s of getShifts(dateStr, mission.id)) {
+                        if (s[1] !== userId) continue;
+                        if (excludeShiftId && s[0] === excludeShiftId) continue;
+                        if (!(end <= s[2] || start >= s[3])) return { ev, mission, shift: s };
+                    }
+                }
+            }
+            return null;
+        }
+
+        function shiftWithinRanges(start, end, ranges) {
+            return ranges.some(r => start >= r.start && end <= r.end);
+        }
+
+        function missionDayStatus(dateStr, mission) {
+            const ranges = missionRangesForDate(mission, dateStr);
+            if (ranges.length === 0) return 'empty';
+            let totalMin = 0, coveredMin = 0;
+            ranges.forEach(r => {
+                for (let m = r.start; m < r.end; m++) {
+                    totalMin++;
+                    if (coverAt(dateStr, mission.id, m) >= mission.quota) coveredMin++;
+                }
+            });
+            if (coveredMin === 0) return 'empty';
+            if (coveredMin === totalMin) return 'full';
+            return 'partial';
+        }
+
+        function eventDayStatus(dateStr, ev) {
+            const statuses = ev.missions.map(m => missionDayStatus(dateStr, m)).filter(s => s !== 'empty');
+            if (statuses.length === 0) return 'empty';
+            if (statuses.every(s => s === 'full')) return 'full';
+            return 'partial';
+        }
+
+        function getStatusColor(status) {
+            const rs = getComputedStyle(document.documentElement);
+            if (status === 'full') return rs.getPropertyValue('--complete').trim() || '#1e7d4a';
+            if (status === 'partial') return rs.getPropertyValue('--partial').trim() || '#b45309';
+            return rs.getPropertyValue('--empty').trim() || '#c0392b';
+        }
+
+        function shade(hex, factor) {
+            hex = (hex || '#3498db').replace('#', '');
+            if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+            const r = parseInt(hex.substr(0, 2), 16);
+            const g = parseInt(hex.substr(2, 2), 16);
+            const b = parseInt(hex.substr(4, 2), 16);
+            const nr = Math.round(r * factor + 255 * (1 - factor));
+            const ng = Math.round(g * factor + 255 * (1 - factor));
+            const nb = Math.round(b * factor + 255 * (1 - factor));
+            return '#' + [nr, ng, nb].map(v => v.toString(16).padStart(2, '0')).join('');
+        }
+
+        /* =====================================================================
+           ÉTAT VUE
+           ===================================================================== */
+        let calMonth = new Date();
+        let myPlanningDate = new Date();
+
+        /* =====================================================================
+           CHARGEMENT DES JSON
+           ===================================================================== */
+        async function loadEventsJSON() {
+            try {
+                const res = await fetch('./events.json');
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                EVENTS = (await res.json()).events || [];
+            } catch (err) {
+                console.error('events.json', err);
+                document.getElementById('calendarGrid').innerHTML =
+                    '<div class="empty">Impossible de charger les événements.</div>';
+                throw err;
+            }
+        }
+        async function loadArchiveJSON() {
+            try {
+                const res = await fetch('./gardes.json', { cache: 'no-cache' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                ARCHIVE = await res.json();
+                if (!ARCHIVE || typeof ARCHIVE !== 'object') ARCHIVE = {};
+            } catch (err) {
+                console.info('gardes.json absent ou illisible — mode Firestore seul.', err.message);
+                ARCHIVE = {};
+            }
+        }
+
+        /* =====================================================================
+           CALENDRIER MENSUEL
+           ---------------------------------------------------------------------
+           Rendu des chips .day-event :
+           - Jours passés (avant aujourd'hui) : affichage NORMAL (comme avant)
+           - Événement complet à 100 %         : assombri / grisé
+           - Événement non complet ET J..J+10  : "⚠️ " préfixé avant le nom
+           - Événement non complet hors J+10   : affichage NORMAL
+           ===================================================================== */
+        async function renderCalendar() {
+            const grid = document.getElementById('calendarGrid');
+            grid.innerHTML = '<div class="loader">Chargement…</div>';
+
+            const year = calMonth.getFullYear();
+            const month = calMonth.getMonth();
+            const firstDay = new Date(year, month, 1);
+
+            document.getElementById('calLabel').textContent =
+                firstDay.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+
+            const startOffset = firstDay.getDay() === 0 ? 6 : firstDay.getDay() - 1;
+            const startDate = new Date(year, month, 1 - startOffset);
+
+            const monthDates = [];
+            for (let i = 0; i < 42; i++) {
+                const d = addDays(startDate, i);
+                if (d.getMonth() === month) monthDates.push(fmtDate(d));
+            }
+            await ensureRangeLoaded(monthDates);
+
+            const tStr = todayStr();
+            grid.innerHTML = '';
+
+            for (let i = 0; i < 42; i++) {
+                const d = addDays(startDate, i);
+                const dateStr = fmtDate(d);
+                const cell = document.createElement('div');
+                cell.className = 'day';
+                if (d.getMonth() !== month) cell.classList.add('other-month');
+                if (dateStr === tStr) cell.classList.add('today');
+                if (isLocked(dateStr)) cell.classList.add('locked');
+
+                const evs = eventsForDate(dateStr);
+                const diff = dayDiffFromToday(dateStr);
+
+                let eventsHTML = '';
+                evs.slice(0, 3).forEach(ev => {
+                    const color = ev.color || '#3498db';
+                    const status = eventDayStatus(dateStr, ev);
+
+                    // --- Détermination du rendu de la chip ---
+                    // 1) Jour passé : normal, aucune décoration
+                    // 2) Événement 100 % complet : grisé
+                    // 3) Événement non complet ET dans [J, J+10] : préfixe ⚠️
+                    // 4) Événement non complet hors fenêtre : normal
+                    let prefix = '';
+                    let extraClass = '';
+
+                    if (diff >= 0) {
+                        if (status === 'full') {
+                            extraClass = 'ev-full';
+                        } else if (status !== 'empty' && isCriticalWindow(dateStr)) {
+                            prefix = '⚠️ ';
+                        }
+                        // sinon : hors fenêtre et non complet → affichage normal
+                    }
+
+                    eventsHTML += `<div class="day-event${extraClass ? ' ' + extraClass : ''}" style="background:color-mix(in srgb, ${color} 15%, transparent); border-left-color:${color};">${prefix}${ev.name}</div>`;
+                });
+                if (evs.length > 3) eventsHTML += `<div class="day-more">+${evs.length - 3} autre(s)</div>`;
+
+                cell.innerHTML = `<div class="day-number">${d.getDate()}</div><div class="day-events">${eventsHTML}</div>`;
+                cell.addEventListener('click', () => openDayView(dateStr, false));
+                grid.appendChild(cell);
+            }
+        }
+
+        /* =====================================================================
+           VUE JOUR
+           ===================================================================== */
+        async function openDayView(dateStr, fromCritical = false) {
+            currentView = 'day';
+            currentDay = dateStr;
+            currentCriticalSource = fromCritical;
+
+            document.getElementById('calendarView').style.display = 'none';
+            document.getElementById('myPlanningView').classList.remove('active');
+            document.getElementById('criticalView').classList.remove('active');
+            document.getElementById('dayView').classList.add('active');
+            document.getElementById('tabMyPlanning').classList.remove('active');
+            document.getElementById('tabCritical').classList.remove('active');
+            document.getElementById('tabPlanning').classList.add('active');
+
+            const d = parseDate(dateStr);
+            document.getElementById('dayTitle').textContent = d.toLocaleDateString('fr-FR', {
+                weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+            });
+            document.getElementById('lockedBanner').style.display = isLocked(dateStr) ? 'block' : 'none';
+
+            await ensureDayLoaded(dateStr);
+            renderDayGrid();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function closeDayView() {
+            document.getElementById('dayView').classList.remove('active');
+            document.getElementById('calendarView').style.display = 'block';
+            const wasFromCritical = currentCriticalSource;
+            currentView = 'calendar';
+            currentDay = null;
+            currentCriticalSource = false;
+            renderCalendar();
+            if (wasFromCritical) openCriticalView();
+        }
+
+        /* =====================================================================
+           GRILLE JOUR
+           ===================================================================== */
+        function renderDayGrid() {
+            const grid = document.getElementById('dayGrid');
+            grid.innerHTML = '';
+            const dateStr = currentDay;
+            const evs = eventsForDate(dateStr);
+            const locked = isLocked(dateStr);
+
+            const cols = [];
+            evs.forEach(ev => {
+                ev.missions.forEach(m => {
+                    const ranges = missionRangesForDate(m, dateStr);
+                    if (ranges.length === 0) return;
+                    cols.push({ ev, mission: m, ranges });
+                });
+            });
+
+            if (cols.length === 0) {
+                grid.style.display = 'block';
+                grid.innerHTML = `<div class="empty" style="padding:2.5rem;">Aucun événement prévu ce jour.</div>`;
+                return;
+            }
+            grid.style.display = 'grid';
+
+            let minMin = Infinity, maxMin = -Infinity;
+            cols.forEach(c => c.ranges.forEach(r => {
+                minMin = Math.min(minMin, r.start);
+                maxMin = Math.max(maxMin, r.end);
+            }));
+            const startH = Math.max(0, Math.floor(minMin / 60));
+            const endH = Math.min(24, Math.ceil(maxMin / 60));
+            const rowStart = startH * 60;
+            const rowEnd = endH * 60;
+
+            const HOUR_H = window.matchMedia('(max-width: 640px)').matches ? 40
+                : window.matchMedia('(min-width: 900px)').matches ? 60
+                    : 50;
+
+            const totalPersonCols = cols.reduce((s, c) => s + c.mission.quota, 0);
+            grid.style.gridTemplateColumns = `62px repeat(${totalPersonCols}, minmax(64px, 1fr))`;
+            const contentH = ((rowEnd - rowStart) / 60) * HOUR_H;
+            grid.style.gridTemplateRows = `auto auto auto ${contentH}px`;
+
+            const h1 = document.createElement('div');
+            h1.className = 'head-ev';
+            h1.style.gridRow = '1'; h1.style.gridColumn = '1';
+            h1.style.background = 'var(--text-muted)';
+            h1.textContent = 'Heure';
+            grid.appendChild(h1);
+
+            const evSpans = new Map();
+            cols.forEach(c => {
+                if (!evSpans.has(c.ev.id)) evSpans.set(c.ev.id, { ev: c.ev, span: 0 });
+                evSpans.get(c.ev.id).span += c.mission.quota;
+            });
+
+            let colIdx = 2;
+            evSpans.forEach(({ ev, span }) => {
+                const status = eventDayStatus(dateStr, ev);
+                const el = document.createElement('div');
+                el.className = 'head-ev';
+                el.style.gridRow = '1';
+                el.style.gridColumn = `${colIdx} / span ${span}`;
+                el.style.background = ev.color || '#3498db';
+                el.innerHTML = `<span class="ev-status-dot" style="background:${getStatusColor(status)};"></span>${ev.name}`;
+                grid.appendChild(el);
+                colIdx += span;
+            });
+
+            const h2 = document.createElement('div');
+            h2.className = 'head-mi';
+            h2.style.gridRow = '2'; h2.style.gridColumn = '1';
+            h2.style.background = 'var(--card-hover)';
+            grid.appendChild(h2);
+
+            colIdx = 2;
+            cols.forEach(c => {
+                const status = missionDayStatus(dateStr, c.mission);
+                const el = document.createElement('div');
+                el.className = 'head-mi';
+                el.style.gridRow = '2';
+                el.style.gridColumn = `${colIdx} / span ${c.mission.quota}`;
+                el.style.background = shade(c.mission.color || c.ev.color || '#3498db', 0.8);
+                el.innerHTML = `<span class="mi-status-dot" style="background:${getStatusColor(status)};"></span>${c.mission.name} · ${c.mission.quota}`;
+                grid.appendChild(el);
+                colIdx += c.mission.quota;
+            });
+
+            const h3 = document.createElement('div');
+            h3.className = 'head-person';
+            h3.style.gridRow = '3'; h3.style.gridColumn = '1';
+            grid.appendChild(h3);
+
+            colIdx = 2;
+            cols.forEach(c => {
+                for (let p = 1; p <= c.mission.quota; p++) {
+                    const el = document.createElement('div');
+                    el.className = 'head-person';
+                    el.style.gridRow = '3';
+                    el.style.gridColumn = `${colIdx}`;
+                    el.style.background = shade(c.mission.color || c.ev.color || '#3498db', 0.92);
+                    el.innerHTML = `<span class="p-slot-num">M${p}</span>`;
+                    grid.appendChild(el);
+                    colIdx++;
+                }
+            });
+
+            const hourCol = document.createElement('div');
+            hourCol.className = 'hour-track';
+            hourCol.style.gridRow = '4'; hourCol.style.gridColumn = '1';
+            hourCol.style.position = 'sticky'; hourCol.style.left = '0';
+            hourCol.style.zIndex = '5'; hourCol.style.height = contentH + 'px';
+            for (let h = startH; h <= endH; h++) {
+                const top = (h - startH) * HOUR_H;
+                const tick = document.createElement('div');
+                tick.className = 'hour-tick';
+                tick.style.top = top + 'px';
+                tick.innerHTML = `<span>${String(h).padStart(2, '0')}h</span>`;
+                hourCol.appendChild(tick);
+            }
+            grid.appendChild(hourCol);
+
+            const timelineByCol = cols.map(col => {
+                const totalMinutes = rowEnd - rowStart;
+                const arr = new Array(totalMinutes);
+                for (let i = 0; i < totalMinutes; i++) arr[i] = new Array(col.mission.quota).fill(null);
+                getShifts(dateStr, col.mission.id).forEach(shift => {
+                    const from = Math.max(shift[2], rowStart) - rowStart;
+                    const to = Math.min(shift[3], rowEnd) - rowStart;
+                    for (let m = from; m < to; m++) {
+                        for (let p = 0; p < col.mission.quota; p++) {
+                            if (arr[m][p] === null) { arr[m][p] = { uid: shift[1], sid: shift[0] }; break; }
+                        }
+                    }
+                });
+                return { ...col, timeline: arr };
+            });
+
+            let subColIdx = 2;
+            timelineByCol.forEach(col => {
+                const outSegments = [];
+                let cursor = rowStart;
+                col.ranges.forEach(r => {
+                    if (r.start > cursor) outSegments.push({ start: cursor, end: r.start });
+                    cursor = Math.max(cursor, r.end);
+                });
+                if (cursor < rowEnd) outSegments.push({ start: cursor, end: rowEnd });
+
+                for (let p = 0; p < col.mission.quota; p++) {
+                    const colEl = document.createElement('div');
+                    colEl.className = 'mission-col';
+                    colEl.style.gridRow = '4';
+                    colEl.style.gridColumn = `${subColIdx}`;
+                    colEl.style.setProperty('--hour-h', HOUR_H + 'px');
+                    colEl.style.height = contentH + 'px';
+
+                    outSegments.forEach(seg => {
+                        const top = ((seg.start - rowStart) / 60) * HOUR_H;
+                        const height = ((seg.end - seg.start) / 60) * HOUR_H;
+                        const o = document.createElement('div');
+                        o.className = 'out-of-range';
+                        o.style.top = top + 'px';
+                        o.style.height = height + 'px';
+                        colEl.appendChild(o);
+                    });
+
+                    const segments = [];
+                    let cur = null;
+                    for (let i = 0; i < col.timeline.length; i++) {
+                        const slot = col.timeline[i][p];
+                        const minute = rowStart + i;
+                        const inRange = col.ranges.some(r => minute >= r.start && minute < r.end);
+                        const state = !inRange ? 'out' : (slot ? 'taken' : 'free');
+                        const uid = slot ? slot.uid : null;
+                        const sid = slot ? slot.sid : null;
+                        if (!cur || cur.state !== state || cur.uid !== uid || cur.sid !== sid) {
+                            if (cur) segments.push(cur);
+                            cur = { start: minute, end: minute + 1, state, uid, sid };
+                        } else cur.end = minute + 1;
+                    }
+                    if (cur) segments.push(cur);
+
+                    segments.forEach(seg => {
+                        if (seg.state === 'out') return;
+                        const top = ((seg.start - rowStart) / 60) * HOUR_H;
+                        const height = Math.max(3, ((seg.end - seg.start) / 60) * HOUR_H - 1);
+                        const block = document.createElement('div');
+
+                        const isMine = seg.state === 'taken' && seg.uid === ME.uid;
+                        const isOthersReserved = seg.state === 'taken' && seg.uid !== ME.uid;
+
+                        block.className = 'block ' + (seg.state === 'taken' ? (isMine ? 'mine' : 'taken') : 'free');
+                        if (locked) block.classList.add('locked');
+
+                        block.style.top = top + 'px';
+                        block.style.height = height + 'px';
+
+                        const label = seg.state === 'taken' ? (isMine ? 'Vous' : 'Réservé') : 'Libre';
+                        const timeLabel = `${fmtHMfull(seg.start)}–${fmtHMfull(seg.end)}`;
+                        block.innerHTML = `<div class="block-label">${label}</div><div class="block-time">${timeLabel}</div>`;
+
+                        const isClickable = !locked && !isOthersReserved;
+                        if (isClickable) {
+                            block.addEventListener('click', (e) => {
+                                e.stopPropagation();
+                                openSlotModal(dateStr, col, seg.start);
+                            });
+                        } else {
+                            block.style.cursor = 'default';
+                        }
+
+                        colEl.appendChild(block);
+                    });
+
+                    grid.appendChild(colEl);
+                    subColIdx++;
+                }
+            });
+        }
+
+        /* =====================================================================
+           MODAL
+           ===================================================================== */
+        function openSlotModal(dateStr, col, clickedMinute) {
+            const { mission, ranges } = col;
+            const modal = document.getElementById('modal');
+            const title = document.getElementById('modalTitle');
+            const body = document.getElementById('modalBody');
+            const actions = document.getElementById('modalActions');
+
+            if (isLocked(dateStr)) {
+                alert("Ce jour est verrouillé (J, J+1 ou J+2). Les inscriptions sont définitives.");
+                return;
+            }
+
+            const myShift = getShifts(dateStr, mission.id)
+                .find(s => s[1] === ME.uid && clickedMinute >= s[2] && clickedMinute < s[3]);
+
+            const dateObj = parseDate(dateStr);
+            const dateLabel = dateObj.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+            if (myShift) {
+                title.textContent = 'Mon créneau';
+                body.innerHTML = `
+          <div class="slot-info">
+            <strong>${col.ev.name}</strong><br>
+            ${mission.name} · ${dateLabel}<br>
+            <span style="color:var(--mine);font-weight:700;">${fmtHMfull(myShift[2])} → ${fmtHMfull(myShift[3])}</span>
+          </div>
+          <div class="form-field">
+            <label for="inputStart">Heure de début (précision minute)</label>
+            <input type="time" id="inputStart" value="${fmtHMfull(myShift[2])}" min="${fmtHMfull(ranges[0].start)}" max="${fmtHMfull(ranges[ranges.length - 1].end)}" step="60">
+          </div>
+          <div class="form-field">
+            <label for="inputEnd">Heure de fin (précision minute)</label>
+            <input type="time" id="inputEnd" value="${fmtHMfull(myShift[3])}" min="${fmtHMfull(ranges[0].start)}" max="${fmtHMfull(ranges[ranges.length - 1].end)}" step="60">
+          </div>
+          <div class="error" id="modalError"></div>
+        `;
+                actions.innerHTML = '';
+
+                const btnSave = document.createElement('button');
+                btnSave.className = 'btn primary';
+                btnSave.textContent = 'Enregistrer';
+                btnSave.onclick = async () => {
+                    const ns = timeStrToMin(document.getElementById('inputStart').value);
+                    const ne = timeStrToMin(document.getElementById('inputEnd').value);
+                    if (ne <= ns) return showErr('Fin doit être après début.');
+                    if (!shiftWithinRanges(ns, ne, ranges)) return showErr('Hors plage autorisée.');
+                    const conflict = userHasOverlapAnyMission(dateStr, ME.uid, ns, ne, myShift[0]);
+                    if (conflict) return showErr(`Conflit avec ${conflict.mission.name} (${conflict.ev.name}).`);
+                    for (let mm = ns; mm < ne; mm++) {
+                        let count = 0;
+                        for (const s of getShifts(dateStr, mission.id)) {
+                            if (s[0] === myShift[0]) continue;
+                            if (mm >= s[2] && mm < s[3]) count++;
+                        }
+                        if (count >= mission.quota) return showErr(`Capacité atteinte à ${fmtHMfull(mm)}.`);
+                    }
+
+                    btnSave.disabled = true; btnSave.textContent = 'Enregistrement…';
+                    const oldStart = myShift[2], oldEnd = myShift[3];
+                    myShift[2] = ns; myShift[3] = ne;
+                    try {
+                        await persistDay(dateStr);
+                        closeModal();
+                        renderDayGrid();
+                        // Rafraîchit le calendrier en arrière-plan pour refléter l'état "complet"/"incomplet"
+                        renderCalendar().catch(console.error);
+                    } catch (e) {
+                        myShift[2] = oldStart; myShift[3] = oldEnd;
+                        showErr(`Erreur d'enregistrement (${e.code || 'inconnue'}).`);
+                        console.error(e);
+                        btnSave.disabled = false; btnSave.textContent = 'Enregistrer';
+                    }
+                };
+                actions.appendChild(btnSave);
+
+                const btnDel = document.createElement('button');
+                btnDel.className = 'btn danger';
+                btnDel.textContent = 'Supprimer';
+                btnDel.onclick = async () => {
+                    if (!confirm('Supprimer ce créneau ?')) return;
+                    btnDel.disabled = true; btnDel.textContent = 'Suppression…';
+                    const arr = bookingsCache[dateStr][mission.id] || [];
+                    const removed = arr.filter(s => s[0] === myShift[0]);
+                    bookingsCache[dateStr][mission.id] = arr.filter(s => s[0] !== myShift[0]);
+                    try {
+                        await persistDay(dateStr);
+                        closeModal();
+                        renderDayGrid();
+                        renderCalendar().catch(console.error);
+                    } catch (e) {
+                        if (!bookingsCache[dateStr][mission.id]) bookingsCache[dateStr][mission.id] = [];
+                        bookingsCache[dateStr][mission.id].push(...removed);
+                        showErr(`Erreur de suppression (${e.code || 'inconnue'}).`);
+                        console.error(e);
+                        btnDel.disabled = false; btnDel.textContent = 'Supprimer';
+                    }
+                };
+                actions.appendChild(btnDel);
+
+                const btnCancel = document.createElement('button');
+                btnCancel.className = 'btn secondary';
+                btnCancel.textContent = 'Fermer';
+                btnCancel.onclick = closeModal;
+                actions.appendChild(btnCancel);
+
+                modal.classList.add('visible');
+                return;
+            }
+
+            const containingRange = ranges.find(r => clickedMinute >= r.start && clickedMinute < r.end)
+                || ranges.find(r => clickedMinute < r.end) || ranges[0];
+            let defaultStart = Math.max(containingRange.start, clickedMinute);
+            if (defaultStart >= containingRange.end) defaultStart = containingRange.start;
+            const defaultEnd = Math.min(containingRange.end, defaultStart + 60);
+
+            title.textContent = 'Prendre une garde';
+            body.innerHTML = `
+        <div class="slot-info">
+          <strong>${col.ev.name}</strong><br>
+          ${mission.name} · ${dateLabel}<br>
+          Quota : ${mission.quota} personne(s) simultanée(s)<br>
+          Plage : ${ranges.map(r => `${fmtHM(r.start)}→${fmtHM(r.end)}`).join(', ')}
+        </div>
+        <div class="form-field">
+          <label for="inputStart">Heure de début (précision minute)</label>
+          <input type="time" id="inputStart" value="${fmtHMfull(defaultStart)}" min="${fmtHMfull(containingRange.start)}" max="${fmtHMfull(containingRange.end)}" step="60">
+        </div>
+        <div class="form-field">
+          <label for="inputEnd">Heure de fin (précision minute)</label>
+          <input type="time" id="inputEnd" value="${fmtHMfull(defaultEnd)}" min="${fmtHMfull(containingRange.start)}" max="${fmtHMfull(containingRange.end)}" step="60">
+        </div>
+        <div class="error" id="modalError"></div>
+      `;
+            actions.innerHTML = '';
+
+            const btnTake = document.createElement('button');
+            btnTake.className = 'btn primary';
+            btnTake.textContent = "Je m'inscris";
+            btnTake.onclick = async () => {
+                const start = timeStrToMin(document.getElementById('inputStart').value);
+                const end = timeStrToMin(document.getElementById('inputEnd').value);
+                if (end <= start) return showErr('Fin doit être après début.');
+                if (!shiftWithinRanges(start, end, ranges)) return showErr('Hors plage autorisée.');
+                const conflict = userHasOverlapAnyMission(dateStr, ME.uid, start, end, null);
+                if (conflict) return showErr(`Vous avez déjà ${conflict.mission.name} (${conflict.ev.name}).`);
+                for (let mm = start; mm < end; mm++) {
+                    if (coverAt(dateStr, mission.id, mm) >= mission.quota) {
+                        return showErr(`Capacité atteinte à ${fmtHMfull(mm)}.`);
+                    }
+                }
+
+                btnTake.disabled = true; btnTake.textContent = 'Inscription…';
+                if (!bookingsCache[dateStr]) bookingsCache[dateStr] = {};
+                if (!bookingsCache[dateStr][mission.id]) bookingsCache[dateStr][mission.id] = [];
+                const newShift = [shortId(), ME.uid, start, end];
+                bookingsCache[dateStr][mission.id].push(newShift);
+
+                try {
+                    await persistDay(dateStr);
+                    closeModal();
+                    renderDayGrid();
+                    renderCalendar().catch(console.error);
+                } catch (e) {
+                    const arr = bookingsCache[dateStr][mission.id] || [];
+                    bookingsCache[dateStr][mission.id] = arr.filter(s => s[0] !== newShift[0]);
+                    showErr(`Erreur d'enregistrement (${e.code || 'inconnue'}).`);
+                    console.error(e);
+                    btnTake.disabled = false; btnTake.textContent = "Je m'inscris";
+                }
+            };
+            actions.appendChild(btnTake);
+
+            const btnCancel = document.createElement('button');
+            btnCancel.className = 'btn secondary';
+            btnCancel.textContent = 'Fermer';
+            btnCancel.onclick = closeModal;
+            actions.appendChild(btnCancel);
+
+            modal.classList.add('visible');
+        }
+
+        function showErr(msg) {
+            const el = document.getElementById('modalError');
+            if (el) el.textContent = msg;
+        }
+        function closeModal() {
+            document.getElementById('modal').classList.remove('visible');
+        }
+
+        /* =====================================================================
+           MON PLANNING
+           ===================================================================== */
+        async function openMyPlanning() {
+            currentView = 'myPlanning';
+            document.getElementById('calendarView').style.display = 'none';
+            document.getElementById('dayView').classList.remove('active');
+            document.getElementById('criticalView').classList.remove('active');
+            document.getElementById('myPlanningView').classList.add('active');
+            document.getElementById('tabPlanning').classList.remove('active');
+            document.getElementById('tabCritical').classList.remove('active');
+            document.getElementById('tabMyPlanning').classList.add('active');
+            myPlanningDate = new Date();
+            await renderMyPlanning();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        function closeMyPlanning() {
+            document.getElementById('myPlanningView').classList.remove('active');
+            document.getElementById('calendarView').style.display = 'block';
+            document.getElementById('tabMyPlanning').classList.remove('active');
+            document.getElementById('tabPlanning').classList.add('active');
+            currentView = 'calendar';
+            renderCalendar();
+        }
+
+        async function renderMyPlanning() {
+            const grid = document.getElementById('gcalGrid');
+            grid.innerHTML = '<div class="loader">Chargement…</div>';
+
+            const monday = (() => {
+                const d = new Date(myPlanningDate);
+                const day = d.getDay() === 0 ? 6 : d.getDay() - 1;
+                d.setDate(d.getDate() - day); d.setHours(0, 0, 0, 0);
+                return d;
+            })();
+            const sunday = addDays(monday, 6);
+
+            document.getElementById('mpLabel').textContent =
+                `${monday.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} → ` +
+                `${sunday.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+
+            const weekDates = [];
+            for (let i = 0; i < 7; i++) weekDates.push(fmtDate(addDays(monday, i)));
+            await ensureRangeLoaded(weekDates);
+
+            const shiftsByDay = {};
+            for (const dateStr of weekDates) {
+                shiftsByDay[dateStr] = [];
+                EVENTS.forEach(ev => ev.missions.forEach(m => {
+                    for (const s of getShifts(dateStr, m.id)) {
+                        if (s[1] !== ME.uid) continue;
+                        shiftsByDay[dateStr].push({ shift: s, mission: m, ev });
+                    }
+                }));
+            }
+
+            const isMobile = window.matchMedia('(max-width: 640px)').matches;
+            const hourH = isMobile ? 40 : 60;
+
+            grid.innerHTML = '';
+            grid.style.gridTemplateColumns = `60px repeat(7, minmax(110px, 1fr))`;
+            grid.style.gridTemplateRows = `auto 1fr`;
+
+            const corner = document.createElement('div');
+            corner.style.cssText = `position:sticky;top:0;left:0;z-index:7;background:var(--card-hover);border-right:2px solid var(--border);border-bottom:2px solid var(--border);`;
+            grid.appendChild(corner);
+
+            const tStr = todayStr();
+            for (let i = 0; i < 7; i++) {
+                const d = addDays(monday, i);
+                const dateStr = fmtDate(d);
+                const h = document.createElement('div');
+                h.className = 'gcal-day-head' + (dateStr === tStr ? ' today' : '');
+                h.innerHTML = `<div>${['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'][i]}</div><div class="gcal-day-num">${d.getDate()}</div>`;
+                grid.appendChild(h);
+            }
+
+            const hourCol = document.createElement('div');
+            hourCol.className = 'gcal-hour-col';
+            hourCol.style.gridRow = '2'; hourCol.style.gridColumn = '1';
+            for (let h = 0; h < 24; h++) {
+                const c = document.createElement('div');
+                c.className = 'gcal-hour-cell';
+                c.style.height = hourH + 'px';
+                c.textContent = `${String(h).padStart(2, '0')}h`;
+                hourCol.appendChild(c);
+            }
+            grid.appendChild(hourCol);
+
+            for (let i = 0; i < 7; i++) {
+                const d = addDays(monday, i);
+                const dateStr = fmtDate(d);
+                const col = document.createElement('div');
+                col.className = 'gcal-day-col';
+                col.style.gridRow = '2'; col.style.gridColumn = `${i + 2}`;
+
+                const slots = document.createElement('div');
+                slots.className = 'gcal-slots';
+                slots.style.height = (24 * hourH) + 'px';
+
+                shiftsByDay[dateStr].forEach(({ shift, mission, ev }) => {
+                    const top = (shift[2] / 60) * hourH;
+                    const height = Math.max(20, ((shift[3] - shift[2]) / 60) * hourH - 1);
+                    const el = document.createElement('div');
+                    el.className = 'gcal-event';
+                    if (isLocked(dateStr)) el.classList.add('locked');
+                    el.style.top = top + 'px';
+                    el.style.height = height + 'px';
+                    el.style.background = mission.color || ev.color || '#3498db';
+                    el.innerHTML = `
+            <div class="ev-time">${fmtHMfull(shift[2])}–${fmtHMfull(shift[3])}</div>
+            <div class="ev-title">${ev.name}</div>
+            <div class="ev-role">${mission.name}</div>
+          `;
+                    if (!isLocked(dateStr)) {
+                        el.addEventListener('click', () => openShiftActions(dateStr, mission, ev, shift));
+                    }
+                    slots.appendChild(el);
+                });
+
+                col.appendChild(slots);
+                grid.appendChild(col);
+            }
+        }
+
+        function openShiftActions(dateStr, mission, ev, shift) {
+            if (isLocked(dateStr)) {
+                alert("Ce jour est verrouillé. Les inscriptions sont définitives (J, J+1, J+2).");
+                return;
+            }
+            openDayView(dateStr, false).then(() => {
+                const ranges = missionRangesForDate(mission, dateStr);
+                openSlotModal(dateStr, { ev, mission, ranges }, shift[2]);
+            });
+        }
+
+        /* =====================================================================
+           ONGLET MISSIONS CRITIQUES — fenêtre FIXE J+3 → J+10
+           ===================================================================== */
+        async function openCriticalView() {
+            currentView = 'critical';
+            document.getElementById('calendarView').style.display = 'none';
+            document.getElementById('dayView').classList.remove('active');
+            document.getElementById('myPlanningView').classList.remove('active');
+            document.getElementById('criticalView').classList.add('active');
+            document.getElementById('tabPlanning').classList.remove('active');
+            document.getElementById('tabMyPlanning').classList.remove('active');
+            document.getElementById('tabCritical').classList.add('active');
+            await renderCritical(true);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        function closeCriticalView() {
+            document.getElementById('criticalView').classList.remove('active');
+            document.getElementById('calendarView').style.display = 'block';
+            document.getElementById('tabCritical').classList.remove('active');
+            document.getElementById('tabPlanning').classList.add('active');
+            currentView = 'calendar';
+            renderCalendar();
+        }
+
+        async function renderCritical(forceReload = false) {
+            const list = document.getElementById('criticalList');
+            list.innerHTML = '<div class="loader">Chargement…</div>';
+
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+
+            const startDate = addDays(today, 3);
+            const endDate = addDays(today, 10);
+
+            document.getElementById('crLabel').textContent =
+                `${startDate.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })} → ` +
+                `${endDate.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}`;
+
+            const dates = [];
+            for (let i = 3; i <= 10; i++) {
+                dates.push(fmtDate(addDays(today, i)));
+            }
+
+            if (forceReload) {
+                await forceReloadRange(dates);
+            } else {
+                await ensureRangeLoaded(dates);
+            }
+
+            const items = [];
+            for (const dateStr of dates) {
+                const evs = eventsForDate(dateStr);
+                for (const ev of evs) {
+                    for (const mission of ev.missions) {
+                        const ranges = missionRangesForDate(mission, dateStr);
+                        if (ranges.length === 0) continue;
+                        const status = missionDayStatus(dateStr, mission);
+                        if (status === 'full') continue;
+
+                        let totalMin = 0, coveredMin = 0;
+                        for (const r of ranges) {
+                            for (let m = r.start; m < r.end; m++) {
+                                totalMin++;
+                                if (coverAt(dateStr, mission.id, m) >= mission.quota) coveredMin++;
+                            }
+                        }
+                        const pct = totalMin ? Math.round((coveredMin / totalMin) * 100) : 0;
+                        items.push({ dateStr, ev, mission, ranges, status, pct, missingMin: totalMin - coveredMin });
+                    }
+                }
+            }
+
+            items.sort((a, b) => {
+                if (a.dateStr !== b.dateStr) return a.dateStr.localeCompare(b.dateStr);
+                if (a.ev.name !== b.ev.name) return a.ev.name.localeCompare(b.ev.name);
+                return a.mission.name.localeCompare(b.mission.name);
+            });
+
+            list.innerHTML = '';
+            if (!items.length) {
+                list.innerHTML = '<div class="empty">🎉 Aucune mission critique sur la période J+3 → J+10.</div>';
+                return;
+            }
+
+            const header = document.createElement('div');
+            header.className = 'critical-summary';
+            header.textContent = `${items.length} mission(s) à combler sur la fenêtre`;
+            list.appendChild(header);
+
+            for (const item of items) {
+                const d = parseDate(item.dateStr);
+                const dateLabel = d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+                const badgeClass = item.status === 'empty' ? 'badge-danger' : 'badge-warn';
+                const badgeText = item.status === 'empty' ? 'VIDE' : 'PARTIEL';
+
+                const card = document.createElement('div');
+                card.className = 'critical-item';
+                card.style.borderLeftColor = item.mission.color || item.ev.color || '#3498db';
+                card.innerHTML = `
+          <div class="critical-item-main">
+            <div class="critical-item-title">
+              <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${item.mission.color || item.ev.color || '#3498db'};"></span>
+              ${item.ev.name} — ${item.mission.name}
+              <span class="critical-badge ${badgeClass}">${badgeText}</span>
+            </div>
+            <div class="critical-item-meta">
+              📅 ${dateLabel} · ${item.ranges.map(r => `${fmtHM(r.start)}→${fmtHM(r.end)}`).join(', ')}
+            </div>
+            <div class="critical-bar"><div class="critical-bar-fill" style="width:${item.pct}%"></div></div>
+            <div class="critical-item-foot">
+              <span>${item.pct}% couvert</span>
+              <span>${item.missingMin} min à combler</span>
+            </div>
+          </div>
+          <button class="text-btn primary critical-go">Voir</button>
+        `;
+                card.querySelector('.critical-go').onclick = () => openDayView(item.dateStr, true);
+                list.appendChild(card);
+            }
+        }
+
+        /* =====================================================================
+           UI
+           ===================================================================== */
+        document.getElementById('calPrev').onclick = () => {
+            calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() - 1, 1);
+            renderCalendar();
+        };
+        document.getElementById('calNext').onclick = () => {
+            calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 1);
+            renderCalendar();
+        };
+        document.getElementById('calToday').onclick = () => {
+            calMonth = new Date(); renderCalendar();
+        };
+        document.getElementById('btnBack').onclick = closeDayView;
+
+        document.getElementById('tabPlanning').onclick = () => {
+            if (document.getElementById('dayView').classList.contains('active')) return;
+            if (document.getElementById('criticalView').classList.contains('active')) return closeCriticalView();
+            closeMyPlanning();
+        };
+        document.getElementById('tabMyPlanning').onclick = () => {
+            if (document.getElementById('myPlanningView').classList.contains('active')) return;
+            openMyPlanning();
+        };
+        document.getElementById('tabCritical').onclick = () => {
+            if (document.getElementById('criticalView').classList.contains('active')) return;
+            openCriticalView();
+        };
+
+        document.getElementById('mpPrev').onclick = () => { myPlanningDate = addDays(myPlanningDate, -7); renderMyPlanning(); };
+        document.getElementById('mpNext').onclick = () => { myPlanningDate = addDays(myPlanningDate, 7); renderMyPlanning(); };
+        document.getElementById('mpToday').onclick = () => { myPlanningDate = new Date(); renderMyPlanning(); };
+
+        document.getElementById('modalClose').onclick = closeModal;
+        document.getElementById('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+        /* =====================================================================
+           GARDE D'ACCÈS + INIT
+           ===================================================================== */
+        const goToLogin = () => {
+            window.location.replace(LOGIN_URL + '?redirect=' + encodeURIComponent(CURRENT_URL));
+        };
+
+        onAuthStateChanged(auth, async (user) => {
+            if (!user) { goToLogin(); return; }
+            try {
+                const snap = await getDoc(doc(db, 'users', user.uid));
+                if (!snap.exists() || snap.data().status !== 'active') {
+                    await signOut(auth); goToLogin(); return;
+                }
+                ME = { uid: user.uid, name: snap.data().name || user.displayName || user.email || 'Vous' };
+                await loadArchiveJSON();
+                await loadEventsJSON();
+                renderCalendar();
+            } catch (err) {
+                console.error(err);
+                await signOut(auth).catch(() => { });
+                goToLogin();
+            }
+        });
+
+        document.getElementById('logout-btn').addEventListener('click', async (e) => {
+            const btn = e.currentTarget;
+            btn.disabled = true; btn.textContent = 'Déconnexion…';
+            try { await signOut(auth); } catch (err) { console.error(err); }
+            finally { window.location.replace(LOGIN_URL); }
+        });
+    </script>
+
+    <style>
+           /* =========================================================
+        UN SEUL STYLE AJOUTÉ : la classe .ev-full (chip assombrie)
+        ========================================================= */
+           .day-event.ev-full {
+               opacity: 0.55;
+               filter: grayscale(0.65) brightness(0.85);
+               color: var(--text-muted) !important;
+           }
+
+           /* ---- Missions critiques (inchangé) ---- */
+           .critical-summary {
+               font-size: 0.85em;
+               font-weight: 700;
+               color: var(--text-muted);
+               text-transform: uppercase;
+               letter-spacing: 0.05em;
+               padding: 0 0.25rem;
+           }
+
+           .critical-list {
+               display: flex;
+               flex-direction: column;
+               gap: 0.75rem;
+               max-width: 780px;
+               margin: 0 auto 1rem;
+           }
+
+           .critical-item {
+               display: flex;
+               align-items: center;
+               gap: 0.9rem;
+               background: var(--card);
+               border: 1px solid var(--border);
+               border-left-width: 4px;
+               border-radius: var(--radius);
+               padding: 0.85rem 1rem;
+           }
+
+           .critical-item-main {
+               flex: 1;
+               min-width: 0;
+               display: flex;
+               flex-direction: column;
+               gap: 0.35rem;
+           }
+
+           .critical-item-title {
+               font-weight: 700;
+               font-size: 0.95em;
+               display: flex;
+               align-items: center;
+               gap: 0.45rem;
+               flex-wrap: wrap;
+           }
+
+           .critical-badge {
+               font-size: 0.68em;
+               font-weight: 700;
+               padding: 0.15rem 0.5rem;
+               border-radius: 999px;
+               text-transform: uppercase;
+               letter-spacing: 0.04em;
+           }
+
+           .badge-danger {
+               background: color-mix(in srgb, var(--error) 18%, transparent);
+               color: var(--error);
+           }
+
+           .badge-warn {
+               background: color-mix(in srgb, var(--warning) 18%, transparent);
+               color: var(--warning);
+           }
+
+           .critical-item-meta {
+               font-size: 0.8em;
+               color: var(--text-muted);
+           }
+
+           .critical-bar {
+               width: 100%;
+               height: 8px;
+               background: var(--field);
+               border: 1px solid var(--border);
+               border-radius: 4px;
+               overflow: hidden;
+           }
+
+           .critical-bar-fill {
+               height: 100%;
+               background: linear-gradient(90deg, var(--warning), var(--success));
+               transition: width 0.3s;
+           }
+
+           .critical-item-foot {
+               display: flex;
+               justify-content: space-between;
+               font-size: 0.75em;
+               color: var(--text-muted);
+               font-variant-numeric: tabular-nums;
+           }
+
+           .critical-go {
+               flex-shrink: 0;
+           }
+
+           @media (max-width: 640px) {
+               .critical-item {
+                   flex-direction: column;
+                   align-items: stretch;
+               }
+
+               .critical-go {
+                   width: 100%;
+               }
+           }
+    </style>
 </body>
 </html>

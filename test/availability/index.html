@@ -35,12 +35,14 @@
                     <button id="calToday" aria-label="Aujourd'hui" title="Aujourd'hui">•</button>
                 </div>
             </div>
-            <div class="legend" style="margin-bottom:0.75rem;">
-                <span class="lg-item"><span class="lg-swatch lg-locked"></span>Verrouillé (J→J+2)</span>
+
+            <div class="legend" id="calLegend" style="margin-bottom:0.75rem;">
+                <span class="lg-item"><span class="lg-swatch lg-locked"></span>Verrouillé</span>
                 <span class="lg-item"><span class="lg-swatch lg-critical"></span>Critique (J+3→J+10)</span>
-                <span class="lg-item"><span class="lg-swatch lg-full"></span>Comblée</span>
-                <span class="lg-item"><span class="lg-swatch lg-far"></span>Lointaine</span>
+                <span class="lg-item"><span class="lg-swatch lg-full"></span>Comblé</span>
+                <span class="lg-item"><span class="lg-swatch lg-far"></span>Lointain</span>
             </div>
+
             <div class="calendar">
                 <div class="weekdays">
                     <span>Lun</span><span>Mar</span><span>Mer</span><span>Jeu</span>
@@ -87,7 +89,6 @@
             </div>
         </section>
 
-        <!-- Onglet Missions critiques : PAS de navigation, fenêtre J+3 → J+10 fixe -->
         <section class="calendar-view" id="criticalView">
             <div class="gcal-nav">
                 <h2 id="crLabel">—</h2>
@@ -162,17 +163,10 @@
         function addDays(d, n) { const r = new Date(d); r.setDate(r.getDate() + n); return r; }
         function jsDayToOur(d) { const j = d.getDay(); return j === 0 ? 7 : j; }
 
-        /**
-         * Verrouillage : J, J+1, J+2 verrouillés → modifiable à partir de J+3.
-         */
         function isLocked(dateStr) {
             const t = new Date(); t.setHours(0, 0, 0, 0);
             return Math.round((parseDate(dateStr) - t) / 86400000) < 3;
         }
-
-        /**
-         * Fenêtre "critique" : J+3 → J+10 inclus (8 jours).
-         */
         function isCriticalWindow(dateStr) {
             const t = new Date(); t.setHours(0, 0, 0, 0);
             const diff = Math.round((parseDate(dateStr) - t) / 86400000);
@@ -359,26 +353,18 @@
         }
 
         /**
-         * Retourne le statut visuel global d'une mission (ou d'un événement) sur un jour :
-         *  - 'locked'   : jour verrouillé (J → J+2)  → grisé
-         *  - 'full'     : mission comblée            → vert
-         *  - 'critical' : J+3 → J+10 et non comblée  → orange
-         *  - 'far'      : au-delà de J+10 et non comblée → gris clair / pointillé
-         *  - 'empty'    : pas de plage ce jour-là
+         * Statut visuel PAR ÉVÉNEMENT sur un jour donné.
+         *  'locked'   : J → J+2
+         *  'critical' : J+3 → J+10 et non comblé
+         *  'full'     : comblé
+         *  'far'      : > J+10 et non comblé
+         *  'empty'    : pas de plage ce jour
          */
-        function missionVisualState(dateStr, mission) {
-            if (isLocked(dateStr)) return 'locked';
-            const s = missionDayStatus(dateStr, mission);
-            if (s === 'empty') return 'empty';
-            if (s === 'full') return 'full';
-            return isCriticalWindow(dateStr) ? 'critical' : 'far';
-        }
-
         function eventVisualState(dateStr, ev) {
+            const status = eventDayStatus(dateStr, ev);
+            if (status === 'empty') return 'empty';
             if (isLocked(dateStr)) return 'locked';
-            const statuses = ev.missions.map(m => missionDayStatus(dateStr, m)).filter(s => s !== 'empty');
-            if (statuses.length === 0) return 'empty';
-            if (statuses.every(s => s === 'full')) return 'full';
+            if (status === 'full') return 'full';
             return isCriticalWindow(dateStr) ? 'critical' : 'far';
         }
 
@@ -423,7 +409,6 @@
                 throw err;
             }
         }
-
         async function loadArchiveJSON() {
             try {
                 const res = await fetch('./gardes.json', { cache: 'no-cache' });
@@ -437,7 +422,9 @@
         }
 
         /* =====================================================================
-           CALENDRIER MENSUEL
+           CALENDRIER MENSUEL — la case .day est NEUTRE (comme avant)
+           La différenciation visuelle se fait UNIQUEMENT sur les chips
+           .day-event, une par événement du jour.
            ===================================================================== */
         async function renderCalendar() {
             const grid = document.getElementById('calendarGrid');
@@ -471,29 +458,16 @@
                 if (d.getMonth() !== month) cell.classList.add('other-month');
                 if (dateStr === tStr) cell.classList.add('today');
 
+                // ⚠️ PLUS de classe d'état sur la case .day : elle reste neutre.
                 const evs = eventsForDate(dateStr);
-
-                // --- Statut visuel global de la case ---
-                // On prend le "pire" état parmi les événements du jour
-                // Priorité : locked > critical > far > full
-                let cellState = 'empty';
-                if (evs.length) {
-                    const states = evs.map(ev => eventVisualState(dateStr, ev)).filter(s => s !== 'empty');
-                    if (states.length) {
-                        if (isLocked(dateStr)) cellState = 'locked';
-                        else if (states.includes('critical')) cellState = 'critical';
-                        else if (states.includes('far')) cellState = 'far';
-                        else if (states.every(s => s === 'full')) cellState = 'full';
-                        else cellState = 'far';
-                    }
-                }
-                // Application d'une classe CSS (pas de texte)
-                if (cellState !== 'empty') cell.classList.add(`state-${cellState}`);
 
                 let eventsHTML = '';
                 evs.slice(0, 3).forEach(ev => {
                     const color = ev.color || '#3498db';
-                    eventsHTML += `<div class="day-event" style="background:color-mix(in srgb, ${color} 15%, transparent); border-left-color:${color};">${ev.name}</div>`;
+                    const state = eventVisualState(dateStr, ev); // ← statut PAR événement
+                    // Style inline de base conservé (couleur événement), + classe d'état
+                    const styleBase = `background:color-mix(in srgb, ${color} 15%, transparent); border-left-color:${color};`;
+                    eventsHTML += `<div class="day-event ev-state-${state}" style="${styleBase}">${ev.name}</div>`;
                 });
                 if (evs.length > 3) eventsHTML += `<div class="day-more">+${evs.length - 3} autre(s)</div>`;
 
@@ -526,7 +500,6 @@
             renderDayGrid();
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
-
         function closeDayView() {
             document.getElementById('dayView').classList.remove('active');
             document.getElementById('calendarView').style.display = 'block';
@@ -728,14 +701,8 @@
                         const isOthersReserved = seg.state === 'taken' && seg.uid !== ME.uid;
                         const isFree = seg.state === 'free';
 
-                        block.className = 'block ' + (
-                            seg.state === 'taken' ? (isMine ? 'mine' : 'taken') : 'free'
-                        );
+                        block.className = 'block ' + (seg.state === 'taken' ? (isMine ? 'mine' : 'taken') : 'free');
                         if (locked) block.classList.add('locked');
-
-                        // === CORRECTIF n°2 : un slot "Réservé" (autre que moi) n'est jamais cliquable ===
-                        const isClickable = !locked && (isFree || isMine);
-                        if (!isClickable) block.classList.add('not-clickable');
 
                         block.style.top = top + 'px';
                         block.style.height = height + 'px';
@@ -744,13 +711,17 @@
                         const timeLabel = `${fmtHMfull(seg.start)}–${fmtHMfull(seg.end)}`;
                         block.innerHTML = `<div class="block-label">${label}</div><div class="block-time">${timeLabel}</div>`;
 
+                        // Correctif n°2 : "Réservé" par un autre → AUCUN listener attaché
+                        const isClickable = !locked && !isOthersReserved;
                         if (isClickable) {
                             block.addEventListener('click', (e) => {
                                 e.stopPropagation();
                                 openSlotModal(dateStr, col, seg.start);
                             });
+                        } else {
+                            block.style.cursor = 'default';
                         }
-                        // sinon : pas de listener → impossible d'ouvrir le modal
+
                         colEl.appendChild(block);
                     });
 
@@ -1083,7 +1054,7 @@
         }
 
         /* =====================================================================
-           ONGLET MISSIONS CRITIQUES — fenêtre fixe J+3 → J+10 (sans navigation)
+           ONGLET MISSIONS CRITIQUES — fenêtre fixe J+3 → J+10
            ===================================================================== */
         async function openCriticalView() {
             document.getElementById('calendarView').style.display = 'none';
@@ -1108,7 +1079,6 @@
             const list = document.getElementById('criticalList');
             list.innerHTML = '<div class="loader">Chargement…</div>';
 
-            // Fenêtre fixe : J+3 → J+10 inclus
             const today = new Date(); today.setHours(0, 0, 0, 0);
             const startDate = addDays(today, 3);
             const endDate = addDays(today, 10);
@@ -1129,7 +1099,7 @@
                         const ranges = missionRangesForDate(mission, dateStr);
                         if (ranges.length === 0) return;
                         const status = missionDayStatus(dateStr, mission);
-                        if (status === 'full') return; // masquées
+                        if (status === 'full') return;
                         let totalMin = 0, coveredMin = 0;
                         ranges.forEach(r => {
                             for (let m = r.start; m < r.end; m++) {
@@ -1256,58 +1226,107 @@
 
     <style>
            /* =========================================================
-        STATUTS VISUELS (sans texte, uniquement couleurs/bordures)
+        STATUTS VISUELS — PAR ÉVÉNEMENT (chips .day-event)
+        La case .day redevient neutre, on ne touche QUE les chips.
         ========================================================= */
-           /* Cases du calendrier mensuel */
-           .day.state-locked {
-               background: repeating-linear-gradient( 45deg, var(--card-hover), var(--card-hover) 6px, color-mix(in srgb, var(--text-muted) 8%, transparent) 6px, color-mix(in srgb, var(--text-muted) 8%, transparent) 12px );
-               opacity: 0.7;
+
+           /* Verrouillé : chip grisée + hachures discrètes */
+           .day-event.ev-state-locked {
+               opacity: 0.55;
+               background-image: repeating-linear-gradient( 45deg, transparent, transparent 5px, rgba(128,128,128,0.18) 5px, rgba(128,128,128,0.18) 10px ) !important;
+               color: var(--text-muted) !important;
            }
 
-           .day.state-critical {
-               border-left: 4px solid var(--warning);
-               background: color-mix(in srgb, var(--warning) 6%, var(--card));
+           /* Critique : liseré orange épais + fond ambré léger */
+           .day-event.ev-state-critical {
+               border-left-width: 5px !important;
+               border-left-style: solid !important;
+               box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.35);
            }
 
-           .day.state-full {
-               border-left: 4px solid var(--success);
-               background: color-mix(in srgb, var(--success) 4%, var(--card));
+               .day-event.ev-state-critical::after {
+                   content: "";
+                   position: absolute;
+                   right: 4px;
+                   top: 50%;
+                   width: 6px;
+                   height: 6px;
+                   margin-top: -3px;
+                   border-radius: 50%;
+                   background: #f59e0b;
+               }
+
+           /* Comblé : liseré vert + petite coche visuelle */
+           .day-event.ev-state-full {
+               border-left-width: 5px !important;
+               border-left-style: solid !important;
+               box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.30);
            }
 
-           .day.state-far {
-               border-left: 4px dashed var(--border);
-               background: transparent;
+               .day-event.ev-state-full::after {
+                   content: "";
+                   position: absolute;
+                   right: 4px;
+                   top: 50%;
+                   width: 6px;
+                   height: 6px;
+                   margin-top: -3px;
+                   border-radius: 50%;
+                   background: #22c55e;
+               }
+
+           /* Lointain : bordure gauche pointillée + fond transparent */
+           .day-event.ev-state-far {
+               border-left-width: 3px !important;
+               border-left-style: dotted !important;
+               background-image: none !important;
+               box-shadow: none;
            }
 
-           /* Légende : pastilles */
+               .day-event.ev-state-far::after {
+                   content: "";
+                   position: absolute;
+                   right: 4px;
+                   top: 50%;
+                   width: 6px;
+                   height: 6px;
+                   margin-top: -3px;
+                   border-radius: 50%;
+                   border: 1px dashed currentColor;
+                   opacity: 0.5;
+               }
+
+           /* Empty : neutre, pas de pastille */
+           .day-event.ev-state-empty {
+               opacity: 0.5;
+               border-left-width: 3px !important;
+               border-left-style: solid !important;
+           }
+
+           /* Positionnement pour les ::after */
+           .day-event {
+               position: relative;
+           }
+
+           /* Légende (pastilles) */
            .lg-swatch.lg-locked {
-               background: repeating-linear-gradient(45deg, var(--card-hover), var(--card-hover) 3px, var(--text-muted) 3px, var(--text-muted) 6px);
+               background-image: repeating-linear-gradient( 45deg, var(--card-hover), var(--card-hover) 3px, rgba(128,128,128,0.5) 3px, rgba(128,128,128,0.5) 6px );
            }
 
            .lg-swatch.lg-critical {
-               background: var(--warning);
+               background: #f59e0b;
            }
 
            .lg-swatch.lg-full {
-               background: var(--success);
+               background: #22c55e;
            }
 
            .lg-swatch.lg-far {
                background: transparent;
-               border: 1px dashed var(--border);
+               border: 1px dashed var(--text-muted);
            }
 
-           /* Blocs non cliquables : curseur neutre, pas de hover */
-           .block.not-clickable {
-               cursor: default;
-               pointer-events: none;
-           }
-
-               .block.not-clickable:hover {
-                   filter: none;
-               }
-
-           /* ---- Style Missions critiques ---- */
+           /* ---- Missions critiques (inchangé) ---- */
            .critical-list {
                display: flex;
                flex-direction: column;

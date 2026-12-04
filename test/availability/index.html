@@ -152,6 +152,11 @@
         const daysLoaded = new Set();
         const daysPending = {};
 
+        // Vue courante : 'calendar' | 'day' | 'myPlanning' | 'critical'
+        let currentView = 'calendar';
+        let currentDay = null;
+        let currentCriticalSource = false; // si on vient de criticalView pour ouvrir un jour
+
         /* =====================================================================
            UTILITAIRES DATE / HEURE
            ===================================================================== */
@@ -160,7 +165,7 @@
         }
         function parseDate(s) { return new Date(s + 'T00:00:00'); }
         function todayStr() { return fmtDate(new Date()); }
-        function addDays(d, n) { const r = new Date(d); r.setDate(r.getDate() + n); return r; }
+        function addDays(d, n) { const r = new Date(d.getTime()); r.setDate(r.getDate() + n); return r; }
         function jsDayToOur(d) { const j = d.getDay(); return j === 0 ? 7 : j; }
 
         function isLocked(dateStr) {
@@ -240,6 +245,15 @@
             await Promise.all(toLoad.map(ensureDayLoaded));
         }
 
+        /** Force le rechargement Firestore de plusieurs jours (ignore daysLoaded). */
+        async function forceReloadRange(dates) {
+            await Promise.all(dates.map(async (dateStr) => {
+                daysLoaded.delete(dateStr);
+                delete daysPending[dateStr];
+                await ensureDayLoaded(dateStr);
+            }));
+        }
+
         /* =====================================================================
            ÉCRITURE FIRESTORE (transaction)
            ===================================================================== */
@@ -260,6 +274,13 @@
                 console.error('persistDay failed', dateStr, e.code, e.message, e);
                 throw e;
             }
+
+            // Rafraîchit automatiquement l'onglet "Missions critiques" si visible
+            if (currentView === 'critical') {
+                // Recalcul léger : on relance le rendu (pas besoin de re-fetch Firestore,
+                // bookingsCache[dateStr] est déjà à jour localement).
+                renderCritical().catch(console.error);
+            }
         }
 
         function shortId() {
@@ -268,14 +289,24 @@
 
         /* =====================================================================
            LOGIQUE ÉVÉNEMENTS
+           ---------------------------------------------------------------------
+           eventOccursOn robuste :
+           - startDate / endDate falsy (null, '', undefined) → pas de borne
+           - comparaison lexicographique YYYY-MM-DD OK
            ===================================================================== */
         function eventOccursOn(ev, dateStr) {
+            if (!ev) return false;
             if (ev.type === 'punctual') return ev.specificDate === dateStr;
             if (ev.type !== 'recurring') return false;
-            if (ev.startDate && dateStr < ev.startDate) return false;
-            if (ev.endDate && dateStr > ev.endDate) return false;
+
+            const sd = ev.startDate || null;
+            const ed = ev.endDate || null;
+            if (sd && dateStr < sd) return false;
+            if (ed && dateStr > ed) return false;
+
             const dayNum = jsDayToOur(parseDate(dateStr));
-            return !!(ev.recurrence && Array.isArray(ev.recurrence.days) && ev.recurrence.days.includes(dayNum));
+            const days = (ev.recurrence && Array.isArray(ev.recurrence.days)) ? ev.recurrence.days : [];
+            return days.includes(dayNum);
         }
 
         function eventsForDate(dateStr) {
@@ -352,14 +383,6 @@
             return 'partial';
         }
 
-        /**
-         * Statut visuel PAR ÉVÉNEMENT sur un jour donné.
-         *  'locked'   : J → J+2
-         *  'critical' : J+3 → J+10 et non comblé
-         *  'full'     : comblé
-         *  'far'      : > J+10 et non comblé
-         *  'empty'    : pas de plage ce jour
-         */
         function eventVisualState(dateStr, ev) {
             const status = eventDayStatus(dateStr, ev);
             if (status === 'empty') return 'empty';
@@ -391,7 +414,6 @@
            ÉTAT VUE
            ===================================================================== */
         let calMonth = new Date();
-        let currentDay = null;
         let myPlanningDate = new Date();
 
         /* =====================================================================
@@ -422,9 +444,7 @@
         }
 
         /* =====================================================================
-           CALENDRIER MENSUEL — la case .day est NEUTRE (comme avant)
-           La différenciation visuelle se fait UNIQUEMENT sur les chips
-           .day-event, une par événement du jour.
+           CALENDRIER MENSUEL — chips .day-event différenciées par événement
            ===================================================================== */
         async function renderCalendar() {
             const grid = document.getElementById('calendarGrid');
@@ -437,7 +457,7 @@
             document.getElementById('calLabel').textContent =
                 firstDay.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
 
-            let startOffset = firstDay.getDay() === 0 ? 6 : firstDay.getDay() - 1;
+            const startOffset = firstDay.getDay() === 0 ? 6 : firstDay.getDay() - 1;
             const startDate = new Date(year, month, 1 - startOffset);
 
             const monthDates = [];
@@ -458,21 +478,19 @@
                 if (d.getMonth() !== month) cell.classList.add('other-month');
                 if (dateStr === tStr) cell.classList.add('today');
 
-                // ⚠️ PLUS de classe d'état sur la case .day : elle reste neutre.
                 const evs = eventsForDate(dateStr);
 
                 let eventsHTML = '';
                 evs.slice(0, 3).forEach(ev => {
                     const color = ev.color || '#3498db';
-                    const state = eventVisualState(dateStr, ev); // ← statut PAR événement
-                    // Style inline de base conservé (couleur événement), + classe d'état
+                    const state = eventVisualState(dateStr, ev);
                     const styleBase = `background:color-mix(in srgb, ${color} 15%, transparent); border-left-color:${color};`;
                     eventsHTML += `<div class="day-event ev-state-${state}" style="${styleBase}">${ev.name}</div>`;
                 });
                 if (evs.length > 3) eventsHTML += `<div class="day-more">+${evs.length - 3} autre(s)</div>`;
 
                 cell.innerHTML = `<div class="day-number">${d.getDate()}</div><div class="day-events">${eventsHTML}</div>`;
-                cell.addEventListener('click', () => openDayView(dateStr));
+                cell.addEventListener('click', () => openDayView(dateStr, false));
                 grid.appendChild(cell);
             }
         }
@@ -480,8 +498,11 @@
         /* =====================================================================
            VUE JOUR
            ===================================================================== */
-        async function openDayView(dateStr) {
+        async function openDayView(dateStr, fromCritical = false) {
+            currentView = 'day';
             currentDay = dateStr;
+            currentCriticalSource = fromCritical;
+
             document.getElementById('calendarView').style.display = 'none';
             document.getElementById('myPlanningView').classList.remove('active');
             document.getElementById('criticalView').classList.remove('active');
@@ -500,11 +521,19 @@
             renderDayGrid();
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
+
         function closeDayView() {
             document.getElementById('dayView').classList.remove('active');
             document.getElementById('calendarView').style.display = 'block';
+            const wasFromCritical = currentCriticalSource;
+            currentView = 'calendar';
             currentDay = null;
+            currentCriticalSource = false;
             renderCalendar();
+            // Si on venait de "Missions critiques", on y retourne et on re-render
+            if (wasFromCritical) {
+                openCriticalView();
+            }
         }
 
         /* =====================================================================
@@ -699,7 +728,6 @@
 
                         const isMine = seg.state === 'taken' && seg.uid === ME.uid;
                         const isOthersReserved = seg.state === 'taken' && seg.uid !== ME.uid;
-                        const isFree = seg.state === 'free';
 
                         block.className = 'block ' + (seg.state === 'taken' ? (isMine ? 'mine' : 'taken') : 'free');
                         if (locked) block.classList.add('locked');
@@ -711,7 +739,6 @@
                         const timeLabel = `${fmtHMfull(seg.start)}–${fmtHMfull(seg.end)}`;
                         block.innerHTML = `<div class="block-label">${label}</div><div class="block-time">${timeLabel}</div>`;
 
-                        // Correctif n°2 : "Réservé" par un autre → AUCUN listener attaché
                         const isClickable = !locked && !isOthersReserved;
                         if (isClickable) {
                             block.addEventListener('click', (e) => {
@@ -923,6 +950,7 @@
            MON PLANNING
            ===================================================================== */
         async function openMyPlanning() {
+            currentView = 'myPlanning';
             document.getElementById('calendarView').style.display = 'none';
             document.getElementById('dayView').classList.remove('active');
             document.getElementById('criticalView').classList.remove('active');
@@ -939,6 +967,7 @@
             document.getElementById('calendarView').style.display = 'block';
             document.getElementById('tabMyPlanning').classList.remove('active');
             document.getElementById('tabPlanning').classList.add('active');
+            currentView = 'calendar';
             renderCalendar();
         }
 
@@ -1047,16 +1076,20 @@
                 alert("Ce jour est verrouillé. Les inscriptions sont définitives (J, J+1, J+2).");
                 return;
             }
-            openDayView(dateStr).then(() => {
+            openDayView(dateStr, false).then(() => {
                 const ranges = missionRangesForDate(mission, dateStr);
                 openSlotModal(dateStr, { ev, mission, ranges }, shift[2]);
             });
         }
 
         /* =====================================================================
-           ONGLET MISSIONS CRITIQUES — fenêtre fixe J+3 → J+10
+           ONGLET MISSIONS CRITIQUES — fenêtre FIXE J+3 → J+10
+           ---------------------------------------------------------------------
+           CORRECTIF : boucle explicite sur TOUS les jours, TOUS les events,
+           TOUTES les missions. Force le rechargement Firestore à chaque ouverture.
            ===================================================================== */
         async function openCriticalView() {
+            currentView = 'critical';
             document.getElementById('calendarView').style.display = 'none';
             document.getElementById('dayView').classList.remove('active');
             document.getElementById('myPlanningView').classList.remove('active');
@@ -1064,7 +1097,7 @@
             document.getElementById('tabPlanning').classList.remove('active');
             document.getElementById('tabMyPlanning').classList.remove('active');
             document.getElementById('tabCritical').classList.add('active');
-            await renderCritical();
+            await renderCritical(true); // true = force le reload Firestore
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
         function closeCriticalView() {
@@ -1072,14 +1105,18 @@
             document.getElementById('calendarView').style.display = 'block';
             document.getElementById('tabCritical').classList.remove('active');
             document.getElementById('tabPlanning').classList.add('active');
+            currentView = 'calendar';
             renderCalendar();
         }
 
-        async function renderCritical() {
+        async function renderCritical(forceReload = false) {
             const list = document.getElementById('criticalList');
             list.innerHTML = '<div class="loader">Chargement…</div>';
 
-            const today = new Date(); today.setHours(0, 0, 0, 0);
+            // Fenêtre fixe J+3 → J+10 (8 jours inclus)
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+
             const startDate = addDays(today, 3);
             const endDate = addDays(today, 10);
 
@@ -1087,33 +1124,57 @@
                 `${startDate.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })} → ` +
                 `${endDate.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}`;
 
+            // Construction de la liste des 8 dates
             const dates = [];
-            for (let i = 3; i <= 10; i++) dates.push(fmtDate(addDays(today, i)));
-            await ensureRangeLoaded(dates);
+            for (let i = 3; i <= 10; i++) {
+                dates.push(fmtDate(addDays(today, i)));
+            }
 
+            // Chargement (ou rechargement forcé) des 8 jours AVANT tout calcul
+            if (forceReload) {
+                await forceReloadRange(dates);
+            } else {
+                await ensureRangeLoaded(dates);
+            }
+
+            // Construction des items — boucle explicite sur les 8 jours
             const items = [];
-            dates.forEach(dateStr => {
+            for (const dateStr of dates) {
                 const evs = eventsForDate(dateStr);
-                evs.forEach(ev => {
-                    ev.missions.forEach(mission => {
+                for (const ev of evs) {
+                    for (const mission of ev.missions) {
                         const ranges = missionRangesForDate(mission, dateStr);
-                        if (ranges.length === 0) return;
+                        if (ranges.length === 0) continue;
                         const status = missionDayStatus(dateStr, mission);
-                        if (status === 'full') return;
+                        if (status === 'full') continue; // 100 % comblé → masqué
+
                         let totalMin = 0, coveredMin = 0;
-                        ranges.forEach(r => {
+                        for (const r of ranges) {
                             for (let m = r.start; m < r.end; m++) {
                                 totalMin++;
                                 if (coverAt(dateStr, mission.id, m) >= mission.quota) coveredMin++;
                             }
-                        });
+                        }
                         const pct = totalMin ? Math.round((coveredMin / totalMin) * 100) : 0;
-                        items.push({ dateStr, ev, mission, ranges, status, pct, missingMin: totalMin - coveredMin });
-                    });
-                });
-            });
+                        items.push({
+                            dateStr,
+                            ev,
+                            mission,
+                            ranges,
+                            status,
+                            pct,
+                            missingMin: totalMin - coveredMin
+                        });
+                    }
+                }
+            }
 
-            items.sort((a, b) => a.dateStr.localeCompare(b.dateStr));
+            // Tri par date croissante puis par nom d'événement puis nom de mission
+            items.sort((a, b) => {
+                if (a.dateStr !== b.dateStr) return a.dateStr.localeCompare(b.dateStr);
+                if (a.ev.name !== b.ev.name) return a.ev.name.localeCompare(b.ev.name);
+                return a.mission.name.localeCompare(b.mission.name);
+            });
 
             list.innerHTML = '';
             if (!items.length) {
@@ -1121,7 +1182,13 @@
                 return;
             }
 
-            items.forEach(item => {
+            // Compteur en en-tête
+            const header = document.createElement('div');
+            header.className = 'critical-summary';
+            header.textContent = `${items.length} mission(s) à combler sur la fenêtre`;
+            list.appendChild(header);
+
+            for (const item of items) {
                 const d = parseDate(item.dateStr);
                 const dateLabel = d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
                 const badgeClass = item.status === 'empty' ? 'badge-danger' : 'badge-warn';
@@ -1148,9 +1215,9 @@
           </div>
           <button class="text-btn primary critical-go">Voir</button>
         `;
-                card.querySelector('.critical-go').onclick = () => openDayView(item.dateStr);
+                card.querySelector('.critical-go').onclick = () => openDayView(item.dateStr, true);
                 list.appendChild(card);
-            });
+            }
         }
 
         /* =====================================================================
@@ -1227,17 +1294,13 @@
     <style>
            /* =========================================================
         STATUTS VISUELS — PAR ÉVÉNEMENT (chips .day-event)
-        La case .day redevient neutre, on ne touche QUE les chips.
         ========================================================= */
-
-           /* Verrouillé : chip grisée + hachures discrètes */
            .day-event.ev-state-locked {
                opacity: 0.55;
                background-image: repeating-linear-gradient( 45deg, transparent, transparent 5px, rgba(128,128,128,0.18) 5px, rgba(128,128,128,0.18) 10px ) !important;
                color: var(--text-muted) !important;
            }
 
-           /* Critique : liseré orange épais + fond ambré léger */
            .day-event.ev-state-critical {
                border-left-width: 5px !important;
                border-left-style: solid !important;
@@ -1256,7 +1319,6 @@
                    background: #f59e0b;
                }
 
-           /* Comblé : liseré vert + petite coche visuelle */
            .day-event.ev-state-full {
                border-left-width: 5px !important;
                border-left-style: solid !important;
@@ -1275,7 +1337,6 @@
                    background: #22c55e;
                }
 
-           /* Lointain : bordure gauche pointillée + fond transparent */
            .day-event.ev-state-far {
                border-left-width: 3px !important;
                border-left-style: dotted !important;
@@ -1296,19 +1357,16 @@
                    opacity: 0.5;
                }
 
-           /* Empty : neutre, pas de pastille */
            .day-event.ev-state-empty {
                opacity: 0.5;
                border-left-width: 3px !important;
                border-left-style: solid !important;
            }
 
-           /* Positionnement pour les ::after */
            .day-event {
                position: relative;
            }
 
-           /* Légende (pastilles) */
            .lg-swatch.lg-locked {
                background-image: repeating-linear-gradient( 45deg, var(--card-hover), var(--card-hover) 3px, rgba(128,128,128,0.5) 3px, rgba(128,128,128,0.5) 6px );
            }
@@ -1326,7 +1384,16 @@
                border: 1px dashed var(--text-muted);
            }
 
-           /* ---- Missions critiques (inchangé) ---- */
+           /* ---- Missions critiques ---- */
+           .critical-summary {
+               font-size: 0.85em;
+               font-weight: 700;
+               color: var(--text-muted);
+               text-transform: uppercase;
+               letter-spacing: 0.05em;
+               padding: 0 0.25rem;
+           }
+
            .critical-list {
                display: flex;
                flex-direction: column;

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Planning — Accès</title>
+<link rel="stylesheet" href="./style.css">
+<style>
+  /* ---------- Layout de la page de redirection ---------- */
+  body.redirect-page {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+             max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+    gap: 1rem;
+  }
+
+  .redirect-card {
+    width: 100%;
+    max-width: 32rem;
+    background: var(--card, #fff);
+    border: 1px solid var(--border, #e0e0e0);
+    border-radius: var(--radius, 0.75rem);
+    padding: clamp(1.5rem, 4vw, 2.25rem);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+    text-align: center;
+    margin: auto 0;
+  }
+  @media (prefers-color-scheme: dark) {
+    .redirect-card { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5); }
+  }
+
+  .spinner {
+    width: 2.25rem;
+    height: 2.25rem;
+    margin: 0 auto 1rem;
+    border: 3px solid var(--border, #d8d5cf);
+    border-top-color: var(--text, #1a1a1a);
+    border-radius: 50%;
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .redirect-status {
+    color: var(--text-muted, #6b6b6b);
+    font-size: 0.95em;
+  }
+
+  .redirect-error {
+    color: var(--error, #b91c1c);
+    font-size: 0.85em;
+    margin-top: 0.75rem;
+    word-break: break-word;
+  }
+
+  .redirect-retry {
+    display: none;
+    margin-top: 1rem;
+    padding: 0.6rem 1.2rem;
+    background: var(--accent, #1a1a1a);
+    color: var(--accent-text, #fff);
+    border-radius: 0.5rem;
+    font-size: 0.9em;
+    font-weight: 600;
+    cursor: pointer;
+    border: none;
+  }
+
+  /* ---------- Menu admin ---------- */
+  .admin-menu {
+    display: none;
+    text-align: left;
+  }
+  .admin-menu.is-visible { display: block; }
+  .admin-menu h1 {
+    font-size: 1.25em;
+    margin-bottom: 0.4rem;
+    text-align: center;
+  }
+  .admin-menu .subtitle {
+    color: var(--text-muted, #6b6b6b);
+    font-size: 0.9em;
+    margin-bottom: 1.25rem;
+    text-align: center;
+  }
+
+  .menu-btn {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    width: 100%;
+    margin-top: 0.6rem;
+    padding: 0.9rem 1rem;
+    border-radius: 0.6rem;
+    font-size: 0.95em;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid var(--border, #d8d5cf);
+    background: var(--card, #ffffff);
+    color: var(--text, #1a1a1a);
+    text-align: left;
+    transition: background 0.15s, transform 0.1s, filter 0.15s;
+    text-decoration: none;
+  }
+  .menu-btn:hover { filter: brightness(0.97); }
+  .menu-btn:active { transform: scale(0.99); }
+
+  .menu-btn .icon {
+    display: inline-block;
+    width: 1.5em;
+    text-align: center;
+    font-size: 1.1em;
+    flex-shrink: 0;
+  }
+
+  .menu-btn.primary {
+    background: var(--accent, #1a1a1a);
+    color: var(--accent-text, #ffffff);
+    border-color: var(--accent, #1a1a1a);
+  }
+</style>
+</head>
+<body class="redirect-page">
+
+<main class="redirect-card" role="main">
+
+  <!-- Écran de chargement (par défaut) -->
+  <div id="loading-view">
+    <div class="spinner" id="spinner"></div>
+    <p class="redirect-status" id="status-msg">Vérification de vos droits…</p>
+    <p class="redirect-error" id="error-msg"></p>
+    <button class="redirect-retry" id="retry-btn" type="button">Réessayer</button>
+  </div>
+
+  <!-- Menu admin (affiché uniquement si isAdmin === true) -->
+  <div class="admin-menu" id="admin-menu">
+    <h1>Espace administrateur</h1>
+    <p class="subtitle">Votre compte dispose des droits d'administration. Que souhaitez-vous consulter ?</p>
+
+    <a class="menu-btn primary" href="./schedule.html">
+      <span class="icon">📋</span>
+      <span>Planning des gardes</span>
+    </a>
+    <a class="menu-btn" href="./stats.html">
+      <span class="icon">📊</span>
+      <span>Statistiques</span>
+    </a>
+  </div>
+
+</main>
+
+<footer class="footer">
+  MAIRE Anael pour Honoré Romane 2027 — Tous droits réservés
+</footer>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js";
+import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js";
+import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-firestore.js";
+
+/* =====================================================================
+   FIREBASE
+   ===================================================================== */
+const firebaseConfig = {
+  apiKey: "AIzaSyBulM5-30n3SoH7zT7nxDBvB42Pu4c3qSs",
+  authDomain: "mdl-et-cvl-2027.firebaseapp.com",
+  projectId: "mdl-et-cvl-2027",
+  storageBucket: "mdl-et-cvl-2027.firebasestorage.app",
+  messagingSenderId: "142816093888",
+  appId: "1:142816093888:web:9f7c3632732a526b7c2f25",
+  measurementId: "G-FBKEPBY0CQ"
+};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const LOGIN_URL = 'https://account.honore-romane.fr/login/';
+const CURRENT_URL = 'https://account.honore-romane.fr/tools/planning/';
+const SCHEDULE_URL = './schedule.html';
+
+/* =====================================================================
+   HELPERS
+   ===================================================================== */
+const $ = (id) => document.getElementById(id);
+
+function showError(msg) {
+  const err = $('error-msg');
+  if (err) { err.textContent = msg; err.style.display = 'block'; }
+  const sp = $('spinner');
+  if (sp) sp.style.display = 'none';
+  const st = $('status-msg');
+  if (st) st.textContent = 'Impossible de continuer.';
+  const btn = $('retry-btn');
+  if (btn) btn.style.display = 'inline-block';
+  console.error(msg);
+}
+
+function showAdminMenu() {
+  $('loading-view').style.display = 'none';
+  $('admin-menu').classList.add('is-visible');
+}
+
+function redirectToSchedule() {
+  // Remplacement (pas d'historique) → l'utilisateur ne peut pas revenir
+  window.location.replace(SCHEDULE_URL);
+}
+
+const goToLogin = () => {
+  window.location.replace(LOGIN_URL + '?redirect=' + encodeURIComponent(CURRENT_URL));
+};
+
+/* =====================================================================
+   AUTH + RÔLE
+   ===================================================================== */
+const unsubscribe = onAuthStateChanged(auth, async (user) => {
+  unsubscribe();
+
+  if (!user) { goToLogin(); return; }
+
+  try {
+    const snap = await getDoc(doc(db, 'users', user.uid));
+    if (!snap.exists()) {
+      showError('Profil utilisateur introuvable dans Firestore.');
+      return;
+    }
+
+    const data = snap.data();
+
+    if (data.status !== 'active') {
+      showError('Compte non actif (status: ' + data.status + '). Contactez un administrateur.');
+      return;
+    }
+
+    // Détection du rôle : on suit la même convention que la page de vote
+    // (isAdmin === true). Si vous utilisez un autre champ, adaptez ici.
+    const isAdmin = data.isAdmin === true;
+
+    if (isAdmin) {
+      showAdminMenu();
+    } else {
+      // Non-admin → redirection instantanée vers le planning
+      $('status-msg').textContent = 'Redirection vers le planning…';
+      redirectToSchedule();
+    }
+  } catch (err) {
+    showError('Erreur : ' + (err.message || err));
+  }
+});
+
+/* =====================================================================
+   RETRY
+   ===================================================================== */
+$('retry-btn').addEventListener('click', () => {
+  window.location.reload();
+});
+</script>
+
+</body>
+</html>

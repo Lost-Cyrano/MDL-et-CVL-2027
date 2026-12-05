@@ -36,7 +36,45 @@
         ]
       },
       "startDate": "2026-12-11",
-      "endDate": null
+      "endDate": "2026-12-21"
+    },
+    {
+      "id": "vente-de-pains-au-chocol",
+      "name": "Vente de Pains au Chocolat",
+      "color": "#e67e22",
+      "type": "recurring",
+      "missions": [
+        {
+          "id": "pain-vendeur",
+          "name": "Vendeurs",
+          "quota": 2,
+          "color": "#f39c12",
+          "ranges": [
+            {
+              "start": 9.6667,
+              "end": 10.1667
+            },
+            {
+              "start": 16.6667,
+              "end": 17.1667,
+              "excludeOn": [
+                3
+              ]
+            }
+          ]
+        }
+      ],
+      "recurrence": {
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      },
+      "startDate": "2027-01-04",
+      "endDate": "2027-02-21"
     }
   ]
 }

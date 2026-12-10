@@ -4,19 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
-    <title>Caisse Buvette — Honoré Romane</title>
+    <title>Buvette MDL — Redirection</title>
     <style>
         :root {
             --bg: #f5f3ef;
             --card: #ffffff;
-            --card-hover: #fafaf8;
-            --border: #e5e2dc;
             --text: #1a1a1a;
             --text-muted: #6b6b6b;
             --accent: #1a1a1a;
-            --accent-hover: #000000;
             --accent-text: #ffffff;
-            --warning: #b45309;
             --radius: 0.75rem;
             --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         }
@@ -25,14 +21,10 @@
             :root {
                 --bg: #0e0e0e;
                 --card: #1a1a1a;
-                --card-hover: #232323;
-                --border: #2e2e2e;
                 --text: #f2f2f2;
                 --text-muted: #9a9a9a;
                 --accent: #f2f2f2;
-                --accent-hover: #ffffff;
                 --accent-text: #0e0e0e;
-                --warning: #fbbf24;
             }
         }
 
@@ -57,7 +49,8 @@
         body {
             display: flex;
             flex-direction: column;
-            min-height: 100dvh;
+            align-items: center;
+            justify-content: center;
             padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
                      max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
             gap: 1rem;
@@ -65,15 +58,13 @@
 
         .container {
             width: 100%;
-            max-width: 36rem;
-            margin: auto;
+            max-width: 32rem;
             background: var(--card);
             border-radius: var(--radius);
             padding: clamp(1.5rem, 4vw, 2.25rem);
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-            display: flex;
-            flex-direction: column;
-            gap: 1.25rem;
+            text-align: center;
+            margin: auto 0;
         }
 
         @media (prefers-color-scheme: dark) {
@@ -82,103 +73,230 @@
             }
         }
 
-        h1 {
-            font-size: clamp(1.25rem, 2vw + 1rem, 1.6rem);
-            font-weight: 700;
-            letter-spacing: -0.01em;
-            text-align: center;
+        .spinner {
+            width: 2.25rem;
+            height: 2.25rem;
+            margin: 0 auto 1rem;
+            border: 3px solid #d8d5cf;
+            border-top-color: var(--text);
+            border-radius: 50%;
+            animation: spin 0.9s linear infinite;
         }
 
-        .notice {
-            background: color-mix(in srgb, var(--warning) 12%, transparent);
-            border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
-            color: var(--text);
-            border-radius: 0.5rem;
-            padding: 1rem;
-            font-size: 0.9em;
-            line-height: 1.5;
+        @media (prefers-color-scheme: dark) {
+            .spinner {
+                border-color: #3a3a3a;
+                border-top-color: var(--text);
+            }
         }
 
-        .notice strong {
-            color: var(--warning);
+        @keyframes spin {
+            to { transform: rotate(360deg); }
         }
 
-        .actions {
-            display: flex;
-            flex-direction: column;
-            gap: 0.75rem;
+        p {
+            color: var(--text-muted);
+            font-size: 0.95em;
+        }
+
+        .error {
+            color: #b91c1c;
+            font-size: 0.85em;
+            margin-top: 0.75rem;
+            word-break: break-word;
         }
 
         .btn {
-            display: block;
-            text-align: center;
-            font-family: inherit;
-            font-size: 1em;
-            font-weight: 600;
-            text-decoration: none;
-            padding: 0.9rem 1rem;
-            border-radius: 0.5rem;
-            border: 1px solid transparent;
-            cursor: pointer;
-            transition: background .15s, border-color .15s, color .15s, opacity .15s;
-        }
-
-        .btn.primary {
+            display: none;
+            margin-top: 1rem;
+            padding: 0.6rem 1.2rem;
             background: var(--accent);
             color: var(--accent-text);
+            border-radius: 0.5rem;
+            text-decoration: none;
+            font-size: 0.9em;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
         }
 
-        .btn.primary:hover {
-            background: var(--accent-hover);
+        /* --- Menu --- */
+        .menu h1 {
+            font-size: 1.4em;
+            margin-bottom: 0.35rem;
         }
 
-        .btn.secondary {
-            background: transparent;
+        .menu .subtitle {
+            margin-bottom: 1.5rem;
+        }
+
+        .menu-section {
+            margin-top: 1.25rem;
+            text-align: left;
+        }
+
+        .menu-section-title {
+            font-size: 0.72em;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
             color: var(--text-muted);
-            border-color: var(--border);
+            font-weight: 700;
+            margin-bottom: 0.25rem;
+            padding-left: 0.2rem;
         }
 
-        .btn.secondary:hover {
+        .menu-btn {
+            display: flex;
+            align-items: center;
+            width: 100%;
+            margin-top: 0.6rem;
+            padding: 0.9rem 1rem;
+            border-radius: 0.6rem;
+            font-size: 0.95em;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid #d8d5cf;
+            background: #ffffff;
             color: var(--text);
-            border-color: var(--text);
+            text-align: left;
+            text-decoration: none;
+            transition: background 0.15s, transform 0.1s;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            .menu-btn {
+                border-color: #3a3a3a;
+                background: #262626;
+            }
+        }
+
+        .menu-btn:hover { filter: brightness(0.97); }
+        .menu-btn:active { transform: scale(0.99); }
+        .menu-btn.disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            pointer-events: none;
+        }
+
+        .menu-btn .icon {
+            display: inline-block;
+            width: 1.5em;
+            text-align: center;
+            margin-right: 0.5em;
+            flex-shrink: 0;
+        }
+
+        .menu-btn .label {
+            display: flex;
+            flex-direction: column;
+            line-height: 1.25;
+        }
+
+        .menu-btn .label small {
+            font-weight: 400;
+            font-size: 0.78em;
+            color: var(--text-muted);
+            margin-top: 0.15em;
+        }
+
+        .menu-btn.primary {
+            background: var(--accent);
+            color: var(--accent-text);
+            border-color: var(--accent);
+        }
+
+        .menu-btn.primary .label small {
+            color: inherit;
+            opacity: 0.75;
+        }
+
+        .admin-badge {
+            display: inline-block;
+            font-size: 0.62em;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            padding: 0.15em 0.5em;
+            border-radius: 0.35em;
+            background: #fde68a;
+            color: #78350f;
+            margin-left: 0.5em;
+            vertical-align: middle;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            .admin-badge {
+                background: #78350f;
+                color: #fde68a;
+            }
         }
 
         .footer {
+            width: 100%;
             text-align: center;
             color: var(--text-muted);
             font-size: 0.72em;
+            padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
             opacity: 0.7;
             user-select: none;
         }
 
-        @media (max-height: 520px) and (orientation: landscape) {
-            body {
-                justify-content: flex-start;
-            }
-            .container {
-                margin: 0;
-                max-width: 48rem;
-            }
-        }
+        .hidden { display: none !important; }
     </style>
 </head>
 <body>
+    <main class="container" role="main" id="main-card">
+        <div class="spinner" id="spinner"></div>
+        <p id="status-msg">Chargement…</p>
+        <p class="error" id="error-msg"></p>
+        <button class="btn" id="retry-btn" type="button">Réessayer</button>
 
-    <main class="container" role="main">
-        <h1>Caisse Buvette</h1>
+        <!-- Menu de la buvette (caché par défaut) -->
+        <div class="menu hidden" id="buvette-menu">
+            <h1>🍹 Buvette MDL</h1>
+            <p class="subtitle">Choisissez un service pour continuer.</p>
 
-        <div class="notice">
-            <strong>Fonctionnalité non activée.</strong>
-            La caisse de la buvette n'est pas encore disponible sur cette plateforme. Le bouton ci-dessous vous redirige vers un site d'exemple, uniquement pour tester le concept.
-        </div>
+            <!-- Section accessible à tous -->
+            <div class="menu-section">
+                <div class="menu-section-title">Accès public</div>
 
-        <div class="actions">
-            <a href="https://lost-cyrano.github.io/refresher-cash-register/" class="btn primary">
-                Ouvrir la caisse (démo)
-            </a>
-            <a href="https://account.honore-romane.fr/account/" class="btn secondary">
-                Retour au menu
-            </a>
+                <a class="menu-btn primary" href="https://lost-cyrano.github.io/refresher-cash-register/" target="_blank" rel="noopener">
+                    <span class="icon">🧾</span>
+                    <span class="label">
+                        Caisse (démo)
+                        <small>Ouvrir la caisse de démonstration</small>
+                    </span>
+                </a>
+
+                <a class="menu-btn" href="https://cafete.honore-romane.fr/" target="_blank" rel="noopener">
+                    <span class="icon">🛍️</span>
+                    <span class="label">
+                        Boutique en ligne
+                        <small>Accéder à la boutique de la MDL</small>
+                    </span>
+                </a>
+
+                <span class="menu-btn disabled" aria-disabled="true">
+                    <span class="icon">📱</span>
+                    <span class="label">
+                        Téléphone TPE — TapToPay
+                        <small>Pas encore disponible</small>
+                    </span>
+                </span>
+            </div>
+
+            <!-- Section réservée aux administrateurs -->
+            <div class="menu-section hidden" id="admin-section">
+                <div class="menu-section-title">Administration</div>
+
+                <a class="menu-btn" href="https://cafete.honore-romane.fr/stock" target="_blank" rel="noopener">
+                    <span class="icon">📦</span>
+                    <span class="label">
+                        Gestion des stocks
+                        <small>Accéder au suivi des stocks</small>
+                    </span>
+                </a>
+            </div>
         </div>
     </main>
 
@@ -186,5 +304,114 @@
         MAIRE Anael pour Honoré Romane 2027 — Tous droits réservés
     </footer>
 
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js";
+        import {
+            getAuth,
+            onAuthStateChanged
+        } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js";
+        import {
+            getFirestore,
+            doc,
+            getDoc
+        } from "https://www.gstatic.com/firebasejs/13.0.0/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyBulM5-30n3SoH7zT7nxDBvB42Pu4c3qSs",
+            authDomain: "mdl-et-cvl-2027.firebaseapp.com",
+            projectId: "mdl-et-cvl-2027",
+            storageBucket: "mdl-et-cvl-2027.firebasestorage.app",
+            messagingSenderId: "142816093888",
+            appId: "1:142816093888:web:9f7c3632732a526b7c2f25",
+            measurementId: "G-FBKEPBY0CQ"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // --- État ---
+        let currentUser = null;
+        let currentIsAdmin = false;
+
+        const showError = (msg) => {
+            const el = document.getElementById('error-msg');
+            if (el) el.textContent = msg;
+            const sp = document.getElementById('spinner');
+            if (sp) sp.style.display = 'none';
+            const st = document.getElementById('status-msg');
+            if (st) st.textContent = 'Impossible de charger le menu.';
+            const btn = document.getElementById('retry-btn');
+            if (btn) btn.style.display = 'inline-block';
+            console.error(msg);
+        };
+
+        // --- Affichage du menu ---
+        function showMenu() {
+            // Cache l'écran de chargement
+            const sp = document.getElementById('spinner');
+            if (sp) sp.style.display = 'none';
+            const st = document.getElementById('status-msg');
+            if (st) st.style.display = 'none';
+            const err = document.getElementById('error-msg');
+            if (err) err.style.display = 'none';
+            const retry = document.getElementById('retry-btn');
+            if (retry) retry.style.display = 'none';
+
+            // Affiche le menu
+            const menu = document.getElementById('buvette-menu');
+            if (menu) menu.classList.remove('hidden');
+
+            // Affiche la section admin si nécessaire
+            const adminSection = document.getElementById('admin-section');
+            if (adminSection) {
+                if (currentIsAdmin) {
+                    adminSection.classList.remove('hidden');
+                } else {
+                    adminSection.classList.add('hidden');
+                }
+            }
+        }
+
+        // --- Auth ---
+        const unsubscribe = onAuthStateChanged(auth, async (user) => {
+            unsubscribe();
+
+            // Pas connecté : on affiche uniquement les liens publics
+            if (!user) {
+                currentUser = null;
+                currentIsAdmin = false;
+                showMenu();
+                return;
+            }
+
+            try {
+                const snap = await getDoc(doc(db, 'users', user.uid));
+                if (!snap.exists()) {
+                    // Profil introuvable : on reste sur les liens publics
+                    currentUser = user;
+                    currentIsAdmin = false;
+                    showMenu();
+                    return;
+                }
+
+                const userData = snap.data();
+                currentUser = user;
+                currentIsAdmin = userData.isAdmin === true;
+                showMenu();
+
+            } catch (err) {
+                // En cas d'erreur Firestore, on n'expose pas l'admin
+                currentUser = user;
+                currentIsAdmin = false;
+                showMenu();
+                console.warn('Erreur de chargement du profil :', err);
+            }
+        });
+
+        document.getElementById('retry-btn').addEventListener('click', () => {
+            window.location.reload();
+        });
+    </script>
 </body>
 </html>
